@@ -45,7 +45,9 @@ function persist() {
     }
   }, 300);
 }
-addEventListener('pagehide', () => keep('current', { id: state.id, doc: state.doc, room: state.room.code, at: Date.now() }));
+/** Saves right now instead of a moment from now. Used when the page or the app is about to close. */
+export const saveNow = () => keep('current', { id: state.id, doc: state.doc, room: state.room.code, at: Date.now() });
+addEventListener('pagehide', saveNow);
 export const recentList = () => load('recent', []).filter((r) => r.id !== state.id);
 
 function replaceDoc(id, doc) {

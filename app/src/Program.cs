@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -118,7 +119,9 @@ namespace YamlCreator
             web.WebMessageReceived += delegate(object s, CoreWebView2WebMessageReceivedEventArgs e) { if (Ours(e.Source)) Receive(e.WebMessageAsJson); };
             web.NavigationCompleted += delegate { SendOpenFiles(); };
             web.Navigate("https://" + App + "/index.html");
-            await AskAboutUpdate(false);
+            // The page looks for updates as soon as it opens. If it never does, it may be the page that's broken, so ask from here.
+            await Task.Delay(30000);
+            if (!pageLooked && !IsDisposed) await OfferUpdate();
         }
         static bool Ours(string uri) { return uri != null && uri.StartsWith("https://" + App + "/", StringComparison.OrdinalIgnoreCase); }
 
@@ -195,7 +198,13 @@ namespace YamlCreator
                     return new Dictionary<string, object> { { "url", "https://" + Files + "/" + Path.GetFileName(path) } };
                 }
                 case "save": return await Save(args);
-                case "checkUpdate": return await AskAboutUpdate(true);
+                case "checkUpdate":
+                    pageLooked = true;
+                    return new Dictionary<string, object> { { "build", await FindUpdate() }, { "current", Updater.CurrentBuild } };
+                case "installUpdate":
+                    if (found <= Updater.CurrentBuild) throw new Exception("There's no update to install.");
+                    await InstallUpdate();
+                    return true;
                 default: throw new Exception("The app is older than this page. Update it.");
             }
         }
@@ -220,19 +229,35 @@ namespace YamlCreator
             return new Dictionary<string, object> { { "installed", r.Installed }, { "moved", r.Moved }, { "backup", r.Backup }, { "failed", failed } };
         }
 
-        /// <summary>Asks before updating. Quiet about network errors unless the person pressed the button.</summary>
-        async Task<object> AskAboutUpdate(bool asked)
+        bool pageLooked;  // the page is up and has asked about updates itself
+        int found;        // the newest build seen, which is the only one the page can ask to install
+
+        async Task<int> FindUpdate()
         {
-            if (Updater.CurrentBuild == 0) { if (asked) throw new Exception("This is a test build, so it doesn't update itself."); return null; }
-            int latest;
-            try { latest = await Task.Run(() => Updater.LatestBuild(15000)); }
-            catch (Exception) { if (asked) throw new Exception("Couldn't check for updates. Are you online?"); return null; }
-            if (latest <= Updater.CurrentBuild) return new Dictionary<string, object> { { "latest", true } };
-            if (MessageBox.Show(this, "Build " + latest + " is out. You have build " + Updater.CurrentBuild + ".\n\nUpdate now? It takes a moment, then YAML Creator opens again.", "Update YAML Creator?", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return null;
-            try { UseWaitCursor = true; await Task.Run(() => Updater.Install(latest)); Close(); }
-            catch (Exception e) { MessageBox.Show(this, "The update didn't work.\n\n" + e.Message, "YAML Creator"); }
-            finally { UseWaitCursor = false; }
-            return null;
+            if (Updater.CurrentBuild == 0) throw new Exception("This is a test build, so it doesn't update itself.");
+            try { found = await Task.Run(() => Updater.LatestBuild(15000)); }
+            catch (Exception) { throw new Exception("Couldn't check for updates. Are you online?"); }
+            return found;
+        }
+
+        /// <summary>Downloads and starts the installer, then closes. The installer opens the new version.</summary>
+        async Task InstallUpdate()
+        {
+            int build = found;
+            try { await Task.Run(() => Updater.Install(build)); }
+            catch (WebException) { throw new Exception("The download failed. Check your internet connection."); }
+            BeginInvoke((Action)Close);  // after the answer has gone back to the page
+        }
+
+        /// <summary>The plain Windows version of the pop-up, for when the page didn't open.</summary>
+        async Task OfferUpdate()
+        {
+            try
+            {
+                if (await FindUpdate() <= Updater.CurrentBuild) return;
+                if (MessageBox.Show(this, "Build " + found + " is out and you have build " + Updater.CurrentBuild + ".\n\nUpdate now? YAML Creator will close and open again by itself.", "An update is available", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) await InstallUpdate();
+            }
+            catch (Exception) { }  // no internet, most likely. It looks again next time.
         }
     }
 }

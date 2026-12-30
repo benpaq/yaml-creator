@@ -99,3 +99,50 @@ jobs:
           body: ${{ github.event.head_commit.message }}
           make_latest: true
           files: YamlCreatorSetup.exe
+      # The real thing, now that the release is out: an old copy has to offer the new build, install it and open again.
+      - name: Update an old copy
+        if: github.run_number > 1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $new = '1.0.${{ github.run_number }}'
+          Start-Process .\YamlCreatorSetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\YamlCreator'; $exe = Join-Path $dir 'YamlCreator.exe'
+          $p = 'app/src/Program.cs'
+          [IO.File]::WriteAllText($p, [IO.File]::ReadAllText($p).Replace("Version = `"$new`"", 'Version = "1.0.1"'), (New-Object Text.UTF8Encoding $true))
+          cmd /c app\build.bat
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item app\out\YamlCreator.exe $exe -Force
+          for ($i = 0; $i -lt 30; $i++) {
+            $r = curl.exe -sI https://github.com/${{ github.repository }}/releases/latest | Select-String "build-${{ github.run_number }}\s*$"
+            if ($r) { break }; Start-Sleep -Seconds 2
+          }
+          function Shoot($name) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path (Get-Location) "ci\$name.png"))
+          }
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+          Start-Process $exe
+          node test/app/update-check.mjs ask ${{ github.run_number }}
+          if ($LASTEXITCODE -ne 0) { Shoot 'update-popup'; exit 1 }
+          Shoot 'update-popup'
+          node test/app/update-check.mjs ask ${{ github.run_number }} click
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 1
+            $now = (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+            if ($now -eq $new -and (Get-Process YamlCreator -ErrorAction SilentlyContinue)) { break }
+          }
+          if ($now -ne $new) { Shoot 'update-after'; throw "Still on version $now" }
+          node test/app/update-check.mjs none
+          $ok = $LASTEXITCODE -eq 0
+          Shoot 'update-after'
+          Get-Process YamlCreator -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not $ok) { exit 1 }
+          "Updated itself from 1.0.1 to $now and opened again"
+      - if: always() && github.run_number > 1
+        uses: actions/upload-artifact@v4
+        with: { name: update-screenshots, path: ci/update-*.png, if-no-files-found: ignore }

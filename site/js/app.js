@@ -7,6 +7,7 @@ import { Cursors, shareCursor } from './cursors.js';
 import { Options } from './options.js';
 import { Export } from './export.js';
 import { host, openLink } from './host.js';
+import { UpdateButton, UpdateBox, lookForUpdate } from './update.js';
 import { SITE, BUILD, REPO } from './config.js';
 
 const VIEWS = [['games', 'Games'], ['options', 'Options'], ['export', 'Export']];
@@ -66,8 +67,7 @@ function About() {
     ${open && html`<div class="card2"><b>YAML Creator</b><p>A fan-made tool. It isn't made or approved by the Archipelago team.</p>
       <p>Game list: <${Link} to="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002">Archipelago Games Sheet<//>. Versions: <${Link} to="https://github.com/silasary/apworlds">silasary's APWorld index<//>. The .apworld reader builds on <${Link} to="https://github.com/zBrozen/Archi_Yaml_Manager">zBrozen's work<//> (MIT). Covers: <${Link} to="https://www.igdb.com">IGDB.com<//>, and they belong to each game's publisher.</p>
       <p>The Archipelago logo © 2022 by Krista Corkos and Christopher Wilson, <${Link} to="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0<//>.</p>
-      <p class="dim">List updated ${catalog.generated ? new Date(catalog.generated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet'}. Build ${BUILD}.</p>
-      ${host && html`<button class="second" onClick=${() => host.call('checkUpdate', { ask: true }).then((r) => r?.latest && notice("You're on the newest version."), (e) => notice(e.message, 'bad'))}>Check for updates</button>`}</div>`}</div>`;
+      <p class="dim">List updated ${catalog.generated ? new Date(catalog.generated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet'}. Build ${BUILD}.</p></div>`}</div>`;
 }
 
 function Welcome() {
@@ -104,11 +104,11 @@ function App() {
   const View = { games: Games, options: Options, export: Export }[state.view];
   return html`<header><span class="brand"><img src="img/ap-icon.png" alt="" width="35" height="36" /><span><img src="img/ap-wordmark.png" alt="Archipelago" width="145" height="30" /><small>YAML Creator</small></span></span>
       <${Project} /><nav aria-label="Steps">${VIEWS.map(([v, l]) => html`<button aria-current=${state.view === v ? 'page' : undefined} onClick=${() => set({ view: v, follow: null })}>${l}</button>`)}</nav>
-      <span class="gap"></span><${People} /><${Invite} />${!host && html`<${GetApp} />`}<${About} /></header>
+      <span class="gap"></span><${People} /><${Invite} /><${host ? UpdateButton : GetApp} /><${About} /></header>
     <${View} />
     ${state.busy && html`<div class="toast busy" role="status"><span class="spin"></span>${state.busy}</div>`}
     ${!state.busy && state.notice && html`<div class=${`toast ${state.notice.kind}`} role="status">${state.notice.text}${state.notice.action && html`<button class="link" onClick=${() => { state.notice.action.run(); set({ notice: null }); }}>${state.notice.action.label}</button>`}<button class="x" aria-label="Close" onClick=${() => set({ notice: null })}>×</button></div>`}
-    ${drag && html`<div class="veil drop"><b>Drop YAMLs or .apworlds anywhere</b></div>`}<${GamePage} /><${Cursors} /><${Welcome} />`;
+    ${drag && html`<div class="veil drop"><b>Drop YAMLs or .apworlds anywhere</b></div>`}<${GamePage} /><${Cursors} /><${Welcome} /><${UpdateBox} />`;
 }
 
 state.apVersion = null;
@@ -118,5 +118,6 @@ render(html`<${App} />`, root);
 loadCatalog().then(() => { state.apVersion ??= catalog.ap; set({}); }, (e) => { catalog.error = e.message; set({}); }).then(begin);
 if (host) {
   host.call('info').then((i) => { set({ archipelago: i.archipelago }); if (i.archipelago?.version) set({ apVersion: i.archipelago.version }); }, () => {});
+  lookForUpdate(false);
   host.on('files', (files) => takeFiles(files.map((f) => new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.name))));
 }
