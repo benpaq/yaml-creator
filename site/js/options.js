@@ -215,7 +215,7 @@ function Slots() {
   const file = useRef();
   return html`<aside class="slots pane"><h2>${list.length} ${list.length === 1 ? 'player' : 'players'}</h2>
     ${list.map((p) => { const n = Object.keys(p.opts).length, newer = newerThan(p); return html`<button class="slot" key=${p.id} data-a=${`slot:${p.id}`} aria-current=${p.id === state.sel} onClick=${() => select(p.id)}>
-      <${PlayerCover} p=${p} /><span><b>${p.game}</b><small>${p.name || 'No name'}, ${p.src?.type === 'page' ? 'needs its .apworld' : n ? `${n} changed` : 'all default'}</small>${p.done && html`<small class="good">Done</small>`}${newer && html`<small class="warn">${newer} is out</small>`}</span>
+      <span><b>${p.game}</b><small>${p.name || 'No name'}, ${p.src?.type === 'page' ? 'needs its .apworld' : n ? `${n} changed` : 'all default'}</small>${p.done && html`<small class="good">Done</small>`}${newer && html`<small class="warn">${newer} is out</small>`}</span>
       ${here.filter((w) => w.at?.v === 'options' && w.at.p === p.id).map((w) => html`<i title=${`${w.n} is here`} style=${`background:${w.c}`}></i>`)}</button>`; })}
     <button class="dashed" onClick=${() => set({ view: 'games' })}>Add a game</button>
     <button class="link center" onClick=${() => file.current.click()}>Open a YAML</button>

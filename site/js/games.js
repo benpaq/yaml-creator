@@ -1,6 +1,6 @@
 // The game list, from the Archipelago Games Sheet.
 import { html, useRef, useEffect } from './lib.js';
-import { state, set, setPref, setGames, addGame, takeFiles, replaceApworld, customList, useCustom, select } from './store.js';
+import { state, set, setGames, addGame, takeFiles, replaceApworld, customList, useCustom, select } from './store.js';
 import { playerList } from './doc.js';
 import { catalog, entryOf } from './catalog.js';
 import { openLink } from './host.js';
@@ -24,14 +24,10 @@ function Version({ g }) {
 const Add = ({ g }) => { const n = timesAdded(g); return html`<button class="add" onClick=${() => addGame(g, pickedFor(g))}>${n ? 'Add another' : 'Add'}</button>`; };
 const Pills = ({ g }) => html`${g.a ? html`<span class="pill">18+</span>` : null}`;
 
-const GameRow = ({ g }) => html`<tr data-a=${`game:${g.n}`}>
-  <th scope="row"><div class="who"><${Cover} g=${g} size="tiny" /><div><button class="plain" onClick=${() => set({ page: g.n })}>${g.n}</button><${Pills} g=${g} />${g.t && html`<small class="clip">${g.t}</small>`}</div></div></th>
+/** One line in the list. Clicking anywhere on it opens the game's page, except on its own version box and button. */
+const GameRow = ({ g }) => html`<tr class="row" data-a=${`game:${g.n}`} onClick=${(e) => { if (!e.target.closest('select,.add')) set({ page: g.n }); }}>
+  <th scope="row"><button class="plain">${g.n}</button><${Pills} g=${g} />${g.t && html`<small class="clip">${g.t}</small>`}</th>
   <td class=${TONE[g.s] ?? ''}>${g.s}</td><td>${prName(g.p)}</td><td><${Version} g=${g} /></td><td><${Add} g=${g} /></td></tr>`;
-
-const GameCard = ({ g }) => html`<article class="game" data-a=${`game:${g.n}`}>
-  <button class="open" aria-label=${`About ${g.n}`} onClick=${() => set({ page: g.n })}><${Cover} g=${g} />${timesAdded(g) > 0 && html`<span class="in">In your multiworld</span>`}</button>
-  <h3>${g.n}<${Pills} g=${g} /></h3><p class="meta"><span class=${TONE[g.s] ?? ''}>${g.s}</span>${g.p && html`<span class="dim">${g.p}</span>`}</p>
-  <${Version} g=${g} /><${Add} g=${g} /></article>`;
 
 /** One game's own page: cover, notes, versions and every link the sheet has. */
 export function GamePage() {
@@ -70,12 +66,11 @@ export function Games() {
   }
   const sections = [...buckets.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
   const chip = (on, label, go) => html`<button class="chip" aria-pressed=${on} onClick=${go}>${label}</button>`;
-  const step = (sections.length === 1 ? 40 : s.by === 2 ? 6 : 10) * (state.covers ? 2 : 1), jump = state.covers ? 60 : 50;
+  const step = sections.length === 1 ? 40 : s.by === 2 ? 6 : 10, jump = 50;
   const mine = customList().filter((c) => !term || norm(c.game).includes(term));
   return html`<main class="pane games">
     <div class="filters"><div class="titles"><h1>Games</h1><span class="dim">${shown.length} shown, from the <a href="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002" target="_blank" rel="noreferrer" onClick=${openLink}>Archipelago Games Sheet</a></span>
       <label class="check"><input type="checkbox" checked=${s.adult} onChange=${(e) => setGames({ adult: e.target.checked })} />Show 18+</label>
-      <span class="modes" role="group" aria-label="Show as">${[[true, 'Covers'], [false, 'List']].map(([v, l]) => html`<button aria-pressed=${state.covers === v} onClick=${() => setPref('covers', v)}>${l}</button>`)}</span>
       <input type="search" aria-label="Search games" placeholder="Search games" value=${s.q} onInput=${(e) => setGames({ q: e.target.value, lim: {} })} />
       <button class="second" onClick=${() => file.current.click()}>Add custom .apworld</button>
       <input ref=${file} type="file" multiple accept=".apworld" class="vh" tabindex="-1" aria-label="Add custom .apworld" onChange=${(e) => { const f = [...e.target.files]; e.target.value = ''; takeFiles(f); }} /></div>
@@ -85,8 +80,7 @@ export function Games() {
     ${mine.length > 0 && html`<section><h2>Your .apworlds</h2><div class="scroll"><table class="own1"><tbody>${mine.map((c) => html`<tr><th scope="row">${c.game}<small>${c.file}</small></th><td>${c.version ?? ''}</td><td><button class="add" onClick=${() => useCustom(c)}>Add</button></td></tr>`)}</tbody></table></div></section>`}
     ${!shown.length && html`<p class="note">No games match. Clear a filter, or add the .apworld yourself.</p>`}
     ${sections.map((b) => { const lim = s.lim[b.key] ?? step, rest = b.rows.length - lim, rows = b.rows.slice(0, lim); return html`<section key=${b.key}><h2>${b.t} <span class="dim">${b.rows.length} ${b.rows.length === 1 ? 'game' : 'games'}</span></h2>
-      ${state.covers ? html`<div class="grid">${rows.map((g) => html`<${GameCard} key=${g.n} g=${g} />`)}</div>`
-        : html`<div class="scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Stability</th><th scope="col">PR status</th><th scope="col">Version</th><th scope="col"><span class="vh">Add</span></th></tr></thead><tbody>${rows.map((g) => html`<${GameRow} key=${g.n} g=${g} />`)}</tbody></table></div>`}
+      <div class="scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Stability</th><th scope="col">PR status</th><th scope="col">Version</th><th scope="col"><span class="vh">Add</span></th></tr></thead><tbody>${rows.map((g) => html`<${GameRow} key=${g.n} g=${g} />`)}</tbody></table></div>
       ${rest > 0 && html`<button class="link" onClick=${() => setGames({ lim: { ...s.lim, [b.key]: lim + jump } })}>Show ${Math.min(jump, rest)} more</button>`}</section>`; })}
   </main>`;
 }

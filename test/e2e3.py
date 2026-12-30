@@ -13,15 +13,14 @@ with sync_playwright() as pw:
     def person(name,w=1360,h=900):
         c=br.new_context(viewport=dict(width=w,height=h),accept_downloads=True); p=c.new_page(); p.route('https://images.igdb.com/**',lambda r:r.fulfill(body=art(r.request.url.split('/')[-1]),content_type='image/jpeg')); p.route('**/yaml-rooms/apworld/**',lambda r:r.abort())
         p.on('console',lambda m: errs.append((name,m.text[:200])) if m.type=='error' and 'ERR_FAILED' not in m.text else None); p.on('pageerror',lambda e: errs.append((name,'page',str(e)[:400]))); return p
-    a=person('A'); a.goto(B); a.wait_for_selector('.games .grid'); a.wait_for_timeout(500); shot(a,'20-covers')
-    a.click('.modes >> text=List'); a.wait_for_selector('.games table'); shot(a,'21-list'); a.click('.modes >> text=Covers')
-    for q in ('stardew valley','hollow knight'): a.fill('[aria-label="Search games"]',q); a.locator('.game .add').first.click()
+    a=person('A'); a.goto(B); a.wait_for_selector('.games table'); a.wait_for_timeout(500); shot(a,'20-list'); a.locator('.row td').nth(1).click(); a.wait_for_selector('.gamepage'); a.keyboard.press('Escape'); a.locator('.row .add').first.is_visible()
+    for q in ('stardew valley','hollow knight'): a.fill('[aria-label="Search games"]',q); a.locator('.row .add').first.click()
     # a game that can't download by itself
-    a.fill('[aria-label="Search games"]','kabuto park'); a.locator('.game .open').first.click(); a.wait_for_selector('.gamepage'); print('page:',a.locator('.gamepage').inner_text().replace('\n',' | ')); print('links',a.locator('.gamepage a').evaluate_all('e=>e.map(x=>x.href)')); shot(a,'22-byhand')
+    a.fill('[aria-label="Search games"]','kabuto park'); a.locator('.row .plain').first.click(); a.wait_for_selector('.gamepage'); print('page:',a.locator('.gamepage').inner_text().replace('\n',' | ')); print('links',a.locator('.gamepage a').evaluate_all('e=>e.map(x=>x.href)')); shot(a,'22-byhand')
     a.click('text=Add it now, get the file later'); a.click('.toast .link'); a.wait_for_selector('.editor .byhand'); shot(a,'23-byhand-options'); print('slot',a.locator('.slot:has-text("Kabuto")').inner_text().replace('\n',' | '))
     # the wrong name on the sheet is replaced by the game's real one when the file arrives
     a.set_input_files('.editor .byhand input','/home/claude/work/idx/apworlds/aus-1.0.0-beta.apworld'); a.wait_for_selector('.opt',timeout=60000); print('after the file:',a.locator('.editor h1').inner_text(),a.locator('.opt').count(),'options')
-    a.fill('[aria-label="Search options"]',''); a.click('nav >> text=Games'); a.fill('[aria-label="Search games"]','against the storm'); a.locator('.game .open').first.click(); a.wait_for_selector('.gamepage'); shot(a,'24-page'); a.keyboard.press('Escape'); assert a.locator('.gamepage').count()==0
+    a.fill('[aria-label="Search options"]',''); a.click('nav >> text=Games'); a.fill('[aria-label="Search games"]','against the storm'); a.locator('.row .plain').first.click(); a.wait_for_selector('.gamepage'); shot(a,'24-page'); a.keyboard.press('Escape'); assert a.locator('.gamepage').count()==0
     # done marks and the zip
     a.click('nav >> text=Options'); a.click('text=Invite'); a.fill('.card2 .field input','Ben'); a.click('text=Start a room'); a.wait_for_selector('.code1'); code=a.locator('.code1').inner_text().split('#')[1]; a.keyboard.press('Escape')
     b=person('B'); b.goto(B+'#'+code); b.fill('.ask input','Zach'); b.click('.ask .main'); b.wait_for_selector('.slot')
@@ -33,7 +32,7 @@ with sync_playwright() as pw:
     d.value.save_as('/tmp/shots/done.zip'); print('zip:',zipfile.ZipFile('/tmp/shots/done.zip').namelist()); shot(b,'26-done')
     a.click('.slot:has-text("Stardew")'); a.wait_for_selector('.opt'); a.locator('[data-a="opt:exclude_ginger_island"] .seg >> text="On"').click(); b.wait_for_selector('.missing >> text=Waiting'); print('an edit takes the mark off again')
     # somebody joining can edit what they add, with "own games only" on
-    a.click('.second.on'); a.locator('.card2 .check').click(); a.keyboard.press('Escape'); b.click('nav >> text=Games'); b.fill('[aria-label="Search games"]','subnautica'); b.locator('.game .add').first.click(); b.click('.toast .link'); b.wait_for_selector('.opt'); print('B may edit own game:',b.locator('.note.warn').count()==0); b.locator('[data-a="opt:free_samples"] .seg >> text="On"').click(); a.click('.slot:has-text("Subnautica")'); a.wait_for_selector('[data-a="opt:free_samples"] .seg[aria-pressed=true]:has-text("On")')
+    a.click('.second.on'); a.locator('.card2 .check').click(); a.keyboard.press('Escape'); b.click('nav >> text=Games'); b.fill('[aria-label="Search games"]','subnautica'); b.locator('.row .add').first.click(); b.click('.toast .link'); b.wait_for_selector('.opt'); print('B may edit own game:',b.locator('.note.warn').count()==0); b.locator('[data-a="opt:free_samples"] .seg >> text="On"').click(); a.click('.slot:has-text("Subnautica")'); a.wait_for_selector('[data-a="opt:free_samples"] .seg[aria-pressed=true]:has-text("On")')
     # dead reckoning: A sweeps at a steady speed over a line that delivers in uneven bursts; how smoothly does it move for B?
     b.click('.slot:has-text("Subnautica")'); a.wait_for_timeout(200)
     b.evaluate("""()=>{window.S=[];const f=()=>{const c=document.querySelector('.cursor');if(c&&c.style.visibility!=='hidden'){const m=c.style.transform.match(/([-\\d.]+)px,\\s*([-\\d.]+)px/);if(m)S.push([performance.now(),+m[1],+m[2]])}requestAnimationFrame(f)};f()}""")

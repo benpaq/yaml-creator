@@ -6,7 +6,7 @@ with sync_playwright() as pw:
     def person(name,w=1360,h=900):
         c=br.new_context(viewport=dict(width=w,height=h),accept_downloads=True); p=c.new_page(); p.route('**/yaml-rooms/apworld/**',lambda r:r.abort())
         p.on('console',lambda m: errs.append((name,m.text[:200])) if m.type=='error' and 'ERR_FAILED' not in m.text and 'DISCONNECTED' not in m.text and 'ERR_TUNNEL' not in m.text else None); p.on('pageerror',lambda e: errs.append((name,'page',str(e)[:400]))); return p
-    a=person('A'); a.goto(B); a.wait_for_selector('.games .grid'); a.click('nav >> text=Options'); a.wait_for_selector('text=No games yet'); a.click('nav >> text=Games')
+    a=person('A'); a.goto(B); a.wait_for_selector('.games table'); a.click('nav >> text=Options'); a.wait_for_selector('text=No games yet'); a.click('nav >> text=Games')
     a.evaluate("document.querySelector('.games')"); 
     a.click('nav >> text=Options'); 
     # drop files on the page
@@ -34,9 +34,9 @@ with sync_playwright() as pw:
     f=lambda p,o:p.locator(f'[data-a="opt:{o}"] .seg[aria-pressed=true]').inner_text()
     print('both agree:',f(a,'RandomizeNail'),f(b,'RandomizeNail'),f(a,'RandomizeMaps'),f(b,'RandomizeMaps'))
     # follow
-    b.click('.person'); a.click('nav >> text=Games'); b.wait_for_selector('.games .grid',timeout=5000); print('follow works'); 
+    b.click('.person'); a.click('nav >> text=Games'); b.wait_for_selector('.games table',timeout=5000); print('follow works'); 
     a.click('text=Both'); a.wait_for_timeout(150); a.fill('[aria-label="Search games"]','zelda'); a.wait_for_timeout(150); print(a.locator('.games section h2').all_inner_texts()); shot(a,'10-both')
     a.fill('[aria-label="Search games"]','alabaster'); a.locator('.add').first.click(); a.click('.toast .link'); a.wait_for_selector('.note a',timeout=40000); print('unread version:',a.locator('.note').inner_text().replace('\n',' ')); 
-    c=person('C',390,844); c.goto(B); c.wait_for_selector('.games .grid'); print('phone overflow',c.evaluate('document.documentElement.scrollWidth-innerWidth')); shot(c,'11-phone')
+    c=person('C',390,844); c.goto(B); c.wait_for_selector('.games table'); print('phone overflow',c.evaluate('document.documentElement.scrollWidth-innerWidth')); shot(c,'11-phone')
     c.fill('[aria-label="Search games"]','stardew'); c.locator('.add').first.click(); c.click('.toast .link'); c.wait_for_selector('.opt'); print('phone overflow options',c.evaluate('document.documentElement.scrollWidth-innerWidth')); shot(c,'12-phone')
     print('errors',errs[:10]); br.close()

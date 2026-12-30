@@ -10,7 +10,7 @@ const keep = (key, value) => { try { localStorage.setItem(`yaml-creator:${key}`,
 const saved = load('current', null);
 export const state = {
   id: saved?.id ?? newId(), doc: saved?.doc ?? newDoc(), view: 'games', sel: null, group: null, q: '', onlyChanged: false,
-  me: load('me', ''), covers: load('covers', true), page: null, room: { state: 'off', code: null, people: [], you: null }, feed: [], marks: {}, notice: null, busy: null,
+  me: load('me', ''), page: null, room: { state: 'off', code: null, people: [], you: null }, feed: [], marks: {}, notice: null, busy: null,
   undo: [], redo: [], follow: null, oneFile: load('oneFile', false), withFiles: load('withFiles', true),
   games: { q: '', s: [], p: [], by: 0, adult: load('adult', false), lim: {}, ver: {}, open: null }, version: 0,
 };

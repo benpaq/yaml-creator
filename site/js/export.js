@@ -2,7 +2,6 @@
 import { html, useState } from './lib.js';
 import { state, set, setPref, change, select, notice, pickVersion, nextName, mayEdit } from './store.js';
 import { playerList, allDone } from './doc.js';
-import { PlayerCover } from './cover.js';
 import { defsFor, waitForDefs, versionsOf, apworldBytes, sourceLabel, newerThan, findGame, entryOf } from './catalog.js';
 import { checkNames, checkOptions, writeYaml } from './yamlio.js';
 import { YamlView, yamlOf } from './options.js';
@@ -106,7 +105,7 @@ export function Export() {
   const names1 = [...new Set(waiting.map((p) => p.byName || p.name))];
   return html`<main class="pane export"><div class="wide2"><div class="left"><h1>${bad ? `${bad} thing${bad > 1 ? 's' : ''} to fix` : 'Ready to export'}</h1>
     <p class="dim">${players.length} ${players.length === 1 ? 'player' : 'players'} in ${state.doc.name || 'this multiworld'}${together ? `, ${players.length - waiting.length} done` : ''}.</p>
-    ${rows.map(([p, r]) => html`<div class=${`card${p.id === shown.id ? ' on' : ''}`} data-a=${`export:${p.id}`}><${PlayerCover} p=${p} /><div><b>${p.game}</b><small>${safe(p.name)}.yaml, ${sourceLabel(p.src)}</small></div><span class=${r.tone}>${r.text}${together && html`<small class=${p.done ? 'good' : ''}>${p.done ? 'Done' : `${p.byName || p.name} isn't done yet`}</small>`}</span>
+    ${rows.map(([p, r]) => html`<div class=${`card${p.id === shown.id ? ' on' : ''}`} data-a=${`export:${p.id}`}><div><b>${p.game}</b><small>${safe(p.name)}.yaml, ${sourceLabel(p.src)}</small></div><span class=${r.tone}>${r.text}${together && html`<small class=${p.done ? 'good' : ''}>${p.done ? 'Done' : `${p.byName || p.name} isn't done yet`}</small>`}</span>
       ${r.fix && mayEdit(p) && html`<button class="second" onClick=${r.fix[1]}>${r.fix[0]}</button>`}<button class="link" onClick=${() => set({ sel: p.id })}>View</button><button class="link" onClick=${() => select(p.id)}>Edit</button></div>`)}
     <div class="head"><h2>${safe(shown.name)}.yaml</h2><button class="link" onClick=${() => navigator.clipboard.writeText(yamlOf(shown, true)).then(() => notice('Copied.'), () => notice("Couldn't copy it.", 'bad'))}>Copy</button><button class="link" onClick=${() => saveFile(`${safe(shown.name)}.yaml`, yamlOf(shown, true))}>Download</button></div>
     <div class="pane code tall"><${YamlView} text=${yamlOf(shown, true)} /></div></div>

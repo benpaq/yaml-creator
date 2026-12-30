@@ -10,11 +10,10 @@ const toneOf = (s) => { let n = 7; for (const c of s) n = (n * 31 + c.codePointA
 export function Cover({ g, name = g?.n ?? '', size = 'big' }) {
   const [broken, setBroken] = useState(false), id = g?.c;
   useEffect(() => setBroken(false), [id]);
-  if (id && !broken) return html`<span class=${`cover ${size}`}><img src=${`https://images.igdb.com/igdb/image/upload/t_cover_${size === 'tiny' ? 'small' : 'big'}/${id}.jpg`} alt="" loading="lazy" decoding="async" onError=${() => setBroken(true)} /></span>`;
-  const short = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 3).map((w) => [...w][0]).join('').toUpperCase();
-  return html`<span class=${`cover ${size} tile`} style=${`--tone:${toneOf(name)}`} aria-hidden="true"><b>${size === 'tiny' ? short : name}</b></span>`;
+  if (id && !broken) return html`<span class=${`cover ${size}`}><img src=${`https://images.igdb.com/igdb/image/upload/t_cover_big/${id}.jpg`} alt="" loading="lazy" decoding="async" onError=${() => setBroken(true)} /></span>`;
+  return html`<span class=${`cover ${size} tile`} style=${`--tone:${toneOf(name)}`} aria-hidden="true"><b>${name}</b></span>`;
 }
-export const PlayerCover = ({ p, size = 'tiny' }) => html`<${Cover} g=${entryOf(p)} name=${p.game} size=${size} />`;
+export const PlayerCover = ({ p, size }) => html`<${Cover} g=${entryOf(p)} name=${p.game} size=${size} />`;
 
 const Link = ({ to, children }) => html`<a href=${to} target="_blank" rel="noreferrer" onClick=${openLink}>${children}</a>`;
 const list = (links) => links.map(([l, u], i) => html`${i > 0 && ', '}<${Link} to=${u}>${l}<//>`);
