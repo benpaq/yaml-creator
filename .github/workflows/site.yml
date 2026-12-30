@@ -1,6 +1,7 @@
 # Builds the website and its game data, and puts both on GitHub Pages.
 #   every night      read new .apworld releases, then publish
 #   every push       publish the site with the data it already has
+#                    (the very first one has none yet, so it reads for up to an hour, newest releases first)
 # Turn it on once: repo Settings > Pages > Source: GitHub Actions.
 name: Update games and publish the site
 on:
@@ -57,7 +58,7 @@ jobs:
           python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out store/ap-core.zip
       - name: Read new .apworlds
         if: steps.plan.outputs.fresh
-        run: python tools/extract_all.py --ap "$RUNNER_TEMP/ap" --data store --minutes "${{ inputs.minutes || 240 }}" --jobs 4
+        run: python tools/extract_all.py --ap "$RUNNER_TEMP/ap" --data store --minutes "${{ inputs.minutes || (github.event_name == 'push' && 60) || 240 }}" --jobs 4
       - name: Hand over the options
         run: mkdir -p out && for f in options names manifest.json core.json; do cp -r "store/$f" out/; done
       - uses: actions/upload-artifact@v4
