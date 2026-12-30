@@ -1,0 +1,9 @@
+node_modules/
+dist/
+site/data/
+app/out/
+app/packages/
+app/installer/Output/
+test/_*
+*.pyc
+__pycache__/

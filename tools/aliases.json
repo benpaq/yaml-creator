@@ -1,0 +1,23 @@
+{
+  "core": {
+    "The Legend of Zelda: A Link to the Past": "A Link to the Past",
+    "The Legend of Zelda: Links Awakening DX": "Links Awakening DX",
+    "The Legend of Zelda: Ocarina of Time": "Ocarina of Time",
+    "The Legend of Zelda: The Wind Waker": "The Wind Waker",
+    "Super Mario Land 2: The Golden Coins": "Super Mario Land 2"
+  },
+  "apworlds": {
+    "Bomberman 64: The Second Attack": "bomberman_tsa",
+    "Black Market of Bulletphilia ~ 100th Black Market (Touhou 18.5)": "th185",
+    "FNAF World": "fnafw",
+    "Plants vs. Zombies: GOTY": "pvzr",
+    "Ratchet & Clank 2: Going Commando": "rac2",
+    "Toy Story 2 (PS1)": "toystory2",
+    "Ty The Tasmanian Tiger HD Remaster (PC)": "ty_the_tasmanian_tiger",
+    "The Legend of Zelda: A Link to the Past OWR": "alttpr",
+    "LEGO Star Wars III (Wii)": "lsw3",
+    "Minecraft [AEM]": "minecraft_aem",
+    "Mount & Blade II: Bannerlord": "bannerlord",
+    "Super Mario RPG": "smrpg"
+  }
+}

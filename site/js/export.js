@@ -1,0 +1,125 @@
+// Checks everything, then saves it: into the Archipelago folder (app) or as a .zip (website and app).
+import { html, useState } from './lib.js';
+import { state, set, setPref, change, select, notice, pickVersion, nextName, mayEdit } from './store.js';
+import { playerList } from './doc.js';
+import { defsFor, waitForDefs, versionsOf, apworldBytes, sourceLabel, newerThan, findGame } from './catalog.js';
+import { checkNames, checkOptions, writeYaml } from './yamlio.js';
+import { YamlView, yamlOf } from './options.js';
+import { host, saveFile, openLink } from './host.js';
+import { getFile } from './files.js';
+import { zipSync, strToU8 } from 'fflate';
+
+const safe = (name) => (name || 'Player').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'Player';
+
+function problemsOf(p, nameProblems) {
+  const entry = defsFor(p, state.doc), all = checkOptions(p, entry.defs), real = all.filter((x) => !x.unknown);
+  const n = Object.keys(p.opts).length;
+  if (nameProblems[p.id]) return { tone: 'bad', text: nameProblems[p.id], fix: ['Rename', () => change([{ t: 'set', p: p.id, k: 'name', v: nextName() }])] };
+  if (real.length) return { tone: 'bad', text: real.length === 1 ? real[0].text : `${real.length} options have values that won't work`, fix: ['Show', () => { select(p.id); set({ onlyChanged: true }); }] };
+  if (entry.state === 'error') return { tone: 'warn', text: "Its options couldn't be checked" };
+  const newer = newerThan(p);
+  if (newer) return { tone: 'warn', text: `${newer} is out`, fix: ['Update', () => pickVersion(p.id, newer)] };
+  if (all.length) return { tone: 'warn', text: `${all.length} unknown option${all.length > 1 ? 's' : ''} in the file` };
+  if (findGame(p.game)?.s === 'Broken on Main' && p.src?.type !== 'core') return { tone: 'warn', text: 'Listed as Broken on Main' };
+  return { tone: 'good', text: n ? `Ready, ${n} changed` : 'Ready, all default' };
+}
+
+/** The .apworld files this multiworld needs on top of plain Archipelago. */
+async function neededFiles(players) {
+  const files = new Map();
+  for (const p of players) {
+    if (p.src?.type === 'index') {
+      const release = (await versionsOf(p.src.id)).find((r) => r.v === p.src.v);
+      if (!release) continue;
+      const base = decodeURIComponent(release.url.split('/').pop()), file = base.replace(/\.apworld$/i, '').toLowerCase() === p.src.id.toLowerCase() ? base : `${p.src.id}.apworld`;
+      const other = files.get(file.toLowerCase());
+      if (other && other.v !== p.src.v) other.clash = p.game; else if (!other) files.set(file.toLowerCase(), { file, id: p.src.id, v: p.src.v, release, game: p.game });
+    } else if (p.src?.type === 'custom') files.set(p.src.file.toLowerCase(), { file: p.src.file, custom: p.src.h, game: p.game, by: p.byName });
+  }
+  return [...files.values()];
+}
+
+async function collect(players) {
+  const yamls = [];
+  const used = new Set();
+  for (const p of players) {
+    const entry = await waitForDefs(p, state.doc);
+    let name = safe(p.name), n = 2;
+    while (used.has(name.toLowerCase())) name = `${safe(p.name)} (${n++})`;
+    used.add(name.toLowerCase());
+    yamls.push({ name: `${name}.yaml`, text: writeYaml(p, entry.defs, { ap: state.apVersion, version: entry.version ?? undefined }) });
+  }
+  return state.oneFile && yamls.length > 1 ? [{ name: `${safe(state.doc.name)}.yaml`, text: yamls.map((y) => y.text).join('\n---\n') }] : yamls;
+}
+
+export function Export() {
+  const [busy, setBusy] = useState(null), [done, setDone] = useState(null), [missing, setMissing] = useState([]), [clear, setClear] = useState(false);
+  const players = playerList(state.doc), names = checkNames(players), rows = players.map((p) => [p, problemsOf(p, names)]);
+  const bad = rows.filter((r) => r[1].tone === 'bad').length, shown = players.find((p) => p.id === state.sel) ?? players[0];
+  if (!players.length) return html`<main class="pane blank"><h1>Nothing to export yet</h1><p>Add a game first.</p><button class="main" onClick=${() => set({ view: 'games' })}>Pick a game</button></main>`;
+  const extra = players.filter((p) => ['index', 'custom'].includes(p.src?.type));
+  const tree = `Players/\n${(state.oneFile && players.length > 1 ? [safe(state.doc.name)] : players.map((p) => safe(p.name))).map((n) => `  ${n}.yaml`).join('\n')}${state.withFiles && extra.length ? `\ncustom_worlds/\n${[...new Set(extra.map((p) => (p.src.type === 'custom' ? p.src.file : `${p.src.id}.apworld`)))].map((f) => `  ${f}`).join('\n')}` : ''}`;
+
+  async function run(kind) {
+    setDone(null); setMissing([]);
+    try {
+      setBusy('Writing the YAMLs…');
+      const yamls = await collect(players), files = state.withFiles ? await neededFiles(players) : [], lost = [];
+      const clash = files.find((f) => f.clash);
+      if (clash) { setBusy(null); return notice(`Two players use different versions of ${clash.game}. Archipelago can only load one, so pick the same version for both.`, 'bad'); }
+      if (kind === 'folder') {
+        const apworlds = [];
+        for (const f of files) {
+          if (f.release) apworlds.push({ file: f.file, url: f.release.url, sha256: f.release.sha256 });
+          else { const bytes = await getFile(`custom:${f.custom}`); if (bytes) apworlds.push({ file: f.file, b64: toBase64(bytes) }); else lost.push(f); }
+        }
+        setBusy(apworlds.length ? 'Downloading the .apworlds…' : 'Saving…');
+        const result = await host.call('save', { yamls, apworlds, clear });
+        setDone(`Saved ${yamls.length} YAML${yamls.length > 1 ? 's' : ''}${result.installed ? ` and ${result.installed} .apworld${result.installed > 1 ? 's' : ''}` : ''}.${result.moved ? ` ${result.moved} older file${result.moved > 1 ? 's were' : ' was'} moved to ${result.backup}.` : ''}`);
+        for (const f of result.failed ?? []) lost.push({ ...files.find((x) => x.file === f.file), why: f.why });
+      } else {
+        const zip = {};
+        for (const y of yamls) zip[`Players/${y.name}`] = strToU8(y.text);
+        let n = 0;
+        for (const f of files) {
+          setBusy(`Getting ${f.game} (${++n} of ${files.length})…`);
+          try {
+            const bytes = f.release ? await apworldBytes(f.id, f.release) : await getFile(`custom:${f.custom}`);
+            if (!bytes) throw new Error('missing');
+            zip[`custom_worlds/${f.file}`] = [new Uint8Array(bytes), { level: 0 }];
+          } catch { lost.push(f); }
+        }
+        if (lost.length) zip['Get these too.txt'] = strToU8(`These .apworlds aren't in this zip. Put them in Archipelago's custom_worlds folder.\r\n\r\n${lost.map((f) => `${f.game}: ${f.release?.url ?? `ask ${f.by || 'the person who added it'} for ${f.file}`}`).join('\r\n')}\r\n`);
+        saveFile(`${safe(state.doc.name)}.zip`, zipSync(zip));
+        setDone(lost.length ? 'Downloaded, except for the files below.' : 'Downloaded. Unzip it into your Archipelago folder.');
+      }
+      setMissing(lost);
+    } catch (error) { notice(`That didn't work. ${error.message}`, 'bad'); }
+    setBusy(null);
+    return undefined;
+  }
+  const ap = state.archipelago;
+  return html`<main class="pane export"><div class="wide2"><div class="left"><h1>${bad ? `${bad} thing${bad > 1 ? 's' : ''} to fix` : 'Ready to export'}</h1>
+    <p class="dim">${players.length} ${players.length === 1 ? 'player' : 'players'} in ${state.doc.name || 'this multiworld'}.</p>
+    ${rows.map(([p, r]) => html`<div class=${`card${p.id === shown.id ? ' on' : ''}`} data-a=${`export:${p.id}`}><div><b>${p.game}</b><small>${safe(p.name)}.yaml, ${sourceLabel(p.src)}</small></div><span class=${r.tone}>${r.text}</span>
+      ${r.fix && mayEdit(p) && html`<button class="second" onClick=${r.fix[1]}>${r.fix[0]}</button>`}<button class="link" onClick=${() => set({ sel: p.id })}>View</button><button class="link" onClick=${() => select(p.id)}>Edit</button></div>`)}
+    <div class="head"><h2>${safe(shown.name)}.yaml</h2><button class="link" onClick=${() => navigator.clipboard.writeText(yamlOf(shown, true)).then(() => notice('Copied.'), () => notice("Couldn't copy it.", 'bad'))}>Copy</button><button class="link" onClick=${() => saveFile(`${safe(shown.name)}.yaml`, yamlOf(shown, true))}>Download</button></div>
+    <div class="pane code tall"><${YamlView} text=${yamlOf(shown, true)} /></div></div>
+    <div class="box"><h2>What you'll get</h2>
+      <label class="check"><input type="checkbox" checked=${state.oneFile} onChange=${(e) => setPref('oneFile', e.target.checked)} />Put every player in one YAML file</label>
+      <label class="check"><input type="checkbox" checked=${state.withFiles} onChange=${(e) => setPref('withFiles', e.target.checked)} />Include the .apworld files</label>
+      ${host && ap && html`<label class="check"><input type="checkbox" checked=${clear} onChange=${(e) => setClear(e.target.checked)} />Move other YAMLs out of Players</label>`}
+      <pre>${tree}</pre>
+      ${host ? html`${ap ? html`<button class="main" disabled=${!!busy} onClick=${() => run('folder')}>${busy ?? 'Save to my Archipelago folder'}</button>` : html`<button class="main" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Find my Archipelago folder</button>`}<button class="second" disabled=${!!busy} onClick=${() => run('zip')}>Save as a .zip</button>`
+        : html`<button class="main" disabled=${!!busy} onClick=${() => run('zip')}>${busy ?? 'Download everything (.zip)'}</button>`}
+      ${done && html`<p class="good" role="status">${done}${host && ap ? html` <button class="link" onClick=${() => host.call('openFolder')}>Open the folder</button>` : ''}</p>`}
+      ${missing.length > 0 && html`<div class="missing">${missing.map((f) => html`<p>${f.release ? html`<a href=${f.release.url} target="_blank" rel="noreferrer" onClick=${openLink}>${f.file}</a>` : html`${f.file}: ask ${f.by || 'whoever added it'} for this one`}</p>`)}<p class="dim">Put ${missing.length > 1 ? 'these' : 'this'} in Archipelago's custom_worlds folder.</p></div>`}
+      <p class="dim">${host ? (ap ? html`Goes into ${ap.path}. Files it replaces are kept in a backup folder. <button class="link" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Change</button>` : "Archipelago wasn't found in the usual place.") : 'Unzip it into your Archipelago folder. The Windows app does this step for you.'}</p>
+    </div></div></main>`;
+}
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(text);
+}

@@ -1,0 +1,101 @@
+# Builds the Windows app on every push to main and publishes it as a release.
+# https://github.com/benpaq/yaml-creator/releases/latest/download/YamlCreatorSetup.exe is always the newest one.
+name: Build and publish the Windows app
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "server/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: app
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Test and build the page
+        shell: bash
+        env: { BUILD_NUMBER: "${{ github.run_number }}" }
+        run: |
+          npm ci
+          npm run build
+          npm test
+          tag=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ArchipelagoMW/Archipelago/releases/latest)")
+          git clone -q --depth 1 --branch "$tag" https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/ap"
+          pip install -q PyYAML jinja2 markupsafe schema typing_extensions colorama platformdirs pathspec "setuptools<81"
+          python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out dist/site/data/ap-core.zip
+      - name: Get WebView2
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory $env:RUNNER_TEMP\nuget -NonInteractive | Out-Null
+          $p = "$env:RUNNER_TEMP\nuget\Microsoft.Web.WebView2.1.0.2903.40"
+          $lib = Get-ChildItem "$p\lib" -Directory -Filter 'net4*' | Sort-Object Name -Descending | Select-Object -First 1
+          New-Item -ItemType Directory -Force app\packages\WebView2\lib\net462, app\packages\WebView2\runtimes | Out-Null
+          Copy-Item "$($lib.FullName)\*.dll" app\packages\WebView2\lib\net462
+          Copy-Item "$p\runtimes\win-x64" app\packages\WebView2\runtimes -Recurse
+      - name: Test the folder code
+        shell: cmd
+        run: |
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /codepage:65001 /out:FolderTest.exe test\app\FolderTest.cs app\src\Folder.cs || exit /b 1
+          FolderTest.exe
+      - name: Build YamlCreator.exe
+        shell: pwsh
+        run: |
+          $p = 'app/src/Program.cs'
+          $s = [IO.File]::ReadAllText($p).Replace('Version = "1.0"', 'Version = "1.0.${{ github.run_number }}"')
+          [IO.File]::WriteAllText($p, $s, (New-Object Text.UTF8Encoding $true))
+          cmd /c app\build.bat
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DAppVersion=1.0.${{ github.run_number }}" app\installer\YamlCreator.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item app\installer\Output\YamlCreatorSetup.exe .
+      - name: Install it, open it, check the page really loaded, uninstall it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Start-Process .\YamlCreatorSetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer failed with exit code $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\YamlCreator'; $exe = Join-Path $dir 'YamlCreator.exe'
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+          $app = Start-Process $exe -PassThru
+          $page = $null
+          for ($i = 0; $i -lt 40 -and -not $page; $i++) {
+            Start-Sleep -Seconds 1
+            if ($app.HasExited) { throw "It closed right after starting (exit code $($app.ExitCode))" }
+            try { $page = (Invoke-RestMethod http://127.0.0.1:9333/json -TimeoutSec 2) | Where-Object { $_.url -like 'https://app.yaml-creator.example/*' } } catch { }
+          }
+          if (-not $page) { throw 'The page never opened' }
+          "Opened: $($page.title)"
+          Start-Sleep -Seconds 8
+          New-Item -ItemType Directory -Force ci | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save((Join-Path (Get-Location) 'ci\screenshot.png'))
+          Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 3
+          Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw 'Uninstall left the app behind' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-screenshot, path: ci/screenshot.png, if-no-files-found: ignore }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: YAML Creator build ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          make_latest: true
+          files: YamlCreatorSetup.exe
