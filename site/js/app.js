@@ -2,7 +2,8 @@ import { html, render, useReducer, useEffect, useState, useRef } from './lib.js'
 import { state, set, subscribe, begin, change, undo, redo, room, startRoom, joinRoom, leaveRoom, setMe, goTo, notice, takeFiles, newMultiworld, recentList, openRecent, forgetRecent } from './store.js';
 import { playerList } from './doc.js';
 import { loadCatalog, catalog } from './catalog.js';
-import { Games } from './games.js';
+import { Games, GamePage } from './games.js';
+import { Cursors, shareCursor } from './cursors.js';
 import { Options } from './options.js';
 import { Export } from './export.js';
 import { host, openLink } from './host.js';
@@ -59,31 +60,10 @@ function About() {
   const [open, setOpen] = useState(false), box = useAway(open, () => setOpen(false));
   return html`<div class="pop about" ref=${box}><button class="q" aria-label="About and credits" aria-expanded=${open} onClick=${() => setOpen(!open)}>?</button>
     ${open && html`<div class="card2"><b>YAML Creator</b><p>A fan-made tool. It isn't made or approved by the Archipelago team.</p>
-      <p>Game list: <${Link} to="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002">Archipelago Games Sheet<//>. Versions: <${Link} to="https://github.com/silasary/apworlds">silasary's APWorld index<//>. The .apworld reader builds on <${Link} to="https://github.com/zBrozen/Archi_Yaml_Manager">zBrozen's work<//> (MIT).</p>
+      <p>Game list: <${Link} to="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002">Archipelago Games Sheet<//>. Versions: <${Link} to="https://github.com/silasary/apworlds">silasary's APWorld index<//>. The .apworld reader builds on <${Link} to="https://github.com/zBrozen/Archi_Yaml_Manager">zBrozen's work<//> (MIT). Covers: <${Link} to="https://www.igdb.com">IGDB.com<//>, and they belong to each game's publisher.</p>
       <p>The Archipelago logo © 2022 by Krista Corkos and Christopher Wilson, <${Link} to="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0<//>.</p>
       <p class="dim">List updated ${catalog.generated ? new Date(catalog.generated).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'not yet'}. Build ${BUILD}.</p>
       ${host && html`<button class="second" onClick=${() => host.call('checkUpdate', { ask: true }).then((r) => r?.latest && notice("You're on the newest version."), (e) => notice(e.message, 'bad'))}>Check for updates</button>`}</div>`}</div>`;
-}
-
-/** Other people's cursors, pinned to the same option or game they're pointing at, whatever size their window is. */
-function Cursors() {
-  const [, tick] = useReducer((n) => n + 1, 0);
-  const wanted = state.room.people.filter((p) => p.at?.a && p.at.v === state.view && (state.view !== 'options' || p.at.p === state.sel));
-  useEffect(() => {
-    if (!wanted.length) return undefined;
-    const move = () => requestAnimationFrame(tick);
-    document.addEventListener('scroll', move, true); addEventListener('resize', move);
-    const late = setTimeout(tick, 50);
-    return () => { document.removeEventListener('scroll', move, true); removeEventListener('resize', move); clearTimeout(late); };
-  }, [wanted.length, state.view, state.sel, state.group, state.q]);
-  return html`<div class="cursors" aria-hidden="true">${wanted.map((p) => {
-    const el = document.querySelector(`[data-a="${CSS.escape(p.at.a)}"]`), box = el?.getBoundingClientRect();
-    const pane = el?.closest('.pane')?.getBoundingClientRect();
-    if (!box?.width) return null;
-    const x = box.left + box.width * (p.at.x ?? 0.5), y = box.top + box.height * (p.at.y ?? 0.5);
-    if (pane && (y < pane.top - 4 || y > pane.bottom || x > pane.right)) return null;
-    return html`<div class="cursor" key=${p.id} style=${`transform:translate(${x}px,${y}px);--who:${p.c}`}><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 2l17 9-8 2-4 8z" /></svg><span>${p.n}</span></div>`;
-  })}</div>`;
 }
 
 function Welcome() {
@@ -110,13 +90,10 @@ function App() {
       },
       hashchange: () => { const c = location.hash.slice(1); if (c && c !== state.room.code) joinRoom(c); },
       wheel: () => { if (state.follow) set({ follow: null }); },
-      pointermove: (e) => {
-        if (state.room.state !== 'on') return;
-        const el = e.target.closest?.('[data-a]'), box = el?.getBoundingClientRect(), tab = document.querySelector('.tabs [aria-pressed=true]')?.dataset.a;
-        room.at({ v: state.view, ...(state.view === 'options' ? { p: state.sel, g: tab?.slice(4) } : {}), ...(el ? { a: el.dataset.a, x: +((e.clientX - box.left) / box.width).toFixed(3), y: +((e.clientY - box.top) / box.height).toFixed(3) } : {}) });
-      } };
+    };
+    const quiet = shareCursor();
     for (const [k, f] of Object.entries(on)) addEventListener(k, f, k === 'wheel' ? { passive: true } : undefined);
-    return () => { for (const [k, f] of Object.entries(on)) removeEventListener(k, f); };
+    return () => { for (const [k, f] of Object.entries(on)) removeEventListener(k, f); quiet(); };
   }, []);
   // Moving to another screen counts too, even with the mouse still.
   useEffect(() => { if (state.room.state === 'on') room.at({ v: state.view, ...(state.view === 'options' ? { p: state.sel } : {}) }); }, [state.view, state.sel, state.room.state]);
@@ -127,7 +104,7 @@ function App() {
     <${View} />
     ${state.busy && html`<div class="toast busy" role="status"><span class="spin"></span>${state.busy}</div>`}
     ${!state.busy && state.notice && html`<div class=${`toast ${state.notice.kind}`} role="status">${state.notice.text}${state.notice.action && html`<button class="link" onClick=${() => { state.notice.action.run(); set({ notice: null }); }}>${state.notice.action.label}</button>`}<button class="x" aria-label="Close" onClick=${() => set({ notice: null })}>×</button></div>`}
-    ${drag && html`<div class="veil drop"><b>Drop YAMLs or .apworlds anywhere</b></div>`}<${Cursors} /><${Welcome} />`;
+    ${drag && html`<div class="veil drop"><b>Drop YAMLs or .apworlds anywhere</b></div>`}<${GamePage} /><${Cursors} /><${Welcome} />`;
 }
 
 state.apVersion = null;

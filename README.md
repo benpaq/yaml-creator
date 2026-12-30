@@ -21,7 +21,9 @@ Fan-made. Not made or approved by the Archipelago team.
 
 `.github/workflows/site.yml` runs nightly: it reads new .apworld releases, rebuilds the game list and publishes the site. Every .apworld is somebody's Python code, so that step runs in a job with no secrets and no write access, and only checked JSON leaves it. Options are kept on the `data` branch. `app.yml` builds, tests and releases the Windows app on every push to `main`.
 
-A game from the sheet that gets matched to the wrong .apworld, or to none, can be fixed by hand in `tools/aliases.json`.
+Covers come from [IGDB](https://www.igdb.com), which needs a free key: make an app at https://dev.twitch.tv/console, then add `IGDB_ID` and `IGDB_SECRET` under the repo's Settings > Secrets and variables > Actions. Without it, games get a plain name tile.
+
+A game from the sheet that gets matched to the wrong .apworld, or to none, can be fixed by hand in `tools/aliases.json`. The same file fixes a wrong cover.
 
 ## Working on it
 

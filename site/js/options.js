@@ -2,7 +2,8 @@
 import { html, useState, useEffect, useRef, memo } from './lib.js';
 import { state, set, change, setOption, pickVersion, valueLabel, mayEdit, takeFiles, replaceApworld, room, useCustom, customList, undo, select } from './store.js';
 import { playerList } from './doc.js';
-import { defsFor, namesFor, findGame, sourceLabel, retryDefs, newerThan } from './catalog.js';
+import { PlayerCover, GameLinks, ByHand } from './cover.js';
+import { defsFor, namesFor, findGame, entryOf, retryDefs, newerThan } from './catalog.js';
 import { isWeighted, isRandom, same, checkOptions, writeYaml } from './yamlio.js';
 import { openLink } from './host.js';
 import { stringify, parse } from 'yaml';
@@ -214,7 +215,7 @@ function Slots() {
   const file = useRef();
   return html`<aside class="slots pane"><h2>${list.length} ${list.length === 1 ? 'player' : 'players'}</h2>
     ${list.map((p) => { const n = Object.keys(p.opts).length, newer = newerThan(p); return html`<button class="slot" key=${p.id} data-a=${`slot:${p.id}`} aria-current=${p.id === state.sel} onClick=${() => select(p.id)}>
-      <span><b>${p.game}</b><small>${p.name || 'No name'}, ${n ? `${n} changed` : 'all default'}</small>${newer && html`<small class="warn">${newer} is out</small>`}</span>
+      <${PlayerCover} p=${p} /><span><b>${p.game}</b><small>${p.name || 'No name'}, ${p.src?.type === 'page' ? 'needs its .apworld' : n ? `${n} changed` : 'all default'}</small>${p.done && html`<small class="good">Done</small>`}${newer && html`<small class="warn">${newer} is out</small>`}</span>
       ${here.filter((w) => w.at?.v === 'options' && w.at.p === p.id).map((w) => html`<i title=${`${w.n} is here`} style=${`background:${w.c}`}></i>`)}</button>`; })}
     <button class="dashed" onClick=${() => set({ view: 'games' })}>Add a game</button>
     <button class="link center" onClick=${() => file.current.click()}>Open a YAML</button>
@@ -255,7 +256,7 @@ export function Options() {
   const elsewhere = (g) => state.room.people.filter((w) => w.at?.p === player.id && w.at.g === g.name);
   return html`<div class="cols"><${Slots} />
     <main class="pane editor" key=${player.id}>
-      <div class="titles"><h1>${player.game}</h1>
+      <div class="titles"><${PlayerCover} p=${player} size="mid" /><h1>${player.game}</h1>
         <label class="field">Player name<input type="text" data-a="name" maxlength="64" disabled=${locked} value=${player.name} onInput=${(e) => change([{ t: 'set', p: player.id, k: 'name', v: e.target.value }])} /></label>
         <${VersionPicker} player=${player} disabled=${locked} />
         ${presets.length > 0 && html`<label class="field">Start from<select value="" disabled=${locked} onChange=${(e) => {
@@ -263,7 +264,9 @@ export function Options() {
           if (!name) return;
           const v = {}; if (name !== '*') for (const g of defs.groups) for (const o of g.options) if (o.id in defs.presets[name] && !same(defs.presets[name][o.id], o.default)) v[o.id] = defs.presets[name][o.id];
           change([{ t: 'opts', p: player.id, v }]);
-        }}><option value="">Preset…</option>${presets.map((x) => html`<option value=${x}>${x}</option>`)}<option value="*">All defaults</option></select></label>`}
+        }}><option value="">Preset…</option>${presets.map((x) => html`<option value=${x}>${x}</option>`)}<option value="*">All defaults</option></select></label>`}</div>
+      <div class="line under"><${GameLinks} g=${entryOf(player)} /><span class="gap"></span>
+        ${!locked && html`<button class=${player.done ? 'second isdone' : 'second'} aria-pressed=${!!player.done} title="Tell everybody this game is finished" onClick=${() => change([{ t: 'set', p: player.id, k: 'done', v: !player.done }])}>${player.done ? 'Done' : 'Mark done'}</button>`}
         ${!locked && html`<button class="link bad" onClick=${() => change([{ t: 'del', p: player.id }])}>Remove</button>`}</div>
       ${defs && html`<div class="line search"><input type="search" aria-label="Search options" placeholder=${`Search ${total} options and their descriptions`} value=${state.q} onInput=${(e) => set({ q: e.target.value })} />
         <label class="check"><input type="checkbox" checked=${state.onlyChanged} onChange=${(e) => set({ onlyChanged: e.target.checked })} />Only what's changed</label></div>`}
@@ -271,7 +274,8 @@ export function Options() {
       ${locked && html`<p class="note warn">Only ${player.byName || 'the person who added it'} can change this game. You can still look around.</p>`}
       ${unknown.length > 0 && html`<p class="note warn">${unknown.length === 1 ? 'One option' : `${unknown.length} options`} in this YAML ${unknown.length === 1 ? "isn't" : "aren't"} in this version: ${unknown.slice(0, 4).map((x) => x.id).join(', ')}${unknown.length > 4 ? '…' : ''}. ${unknown.length === 1 ? "It's" : "They're"} kept in the file. ${!locked && html`<button class="link" onClick=${() => change(unknown.map((x) => ({ t: 'opt', p: player.id, o: x.id })))}>Take ${unknown.length === 1 ? 'it' : 'them'} out</button>`}</p>`}
       ${entry.state === 'loading' && html`<p class="note"><span class="spin"></span>${entry.text}</p>`}
-      ${entry.state === 'error' && html`<div class="note"><p>${entry.text}</p><div class="line">${entry.link && html`<a href=${entry.link} target="_blank" rel="noreferrer" onClick=${openLink}>Download the .apworld</a>`}<button class="link" onClick=${() => retryDefs(player)}>Try again</button></div></div>`}
+      ${entry.byHand && html`<div class="note"><${ByHand} g=${entryOf(player)} disabled=${locked} onFile=${(f) => replaceApworld(f, player.id)} /></div>`}
+      ${entry.state === 'error' && !entry.byHand && html`<div class="note"><p>${entry.text}</p><div class="line">${entry.link && html`<a href=${entry.link} target="_blank" rel="noreferrer" onClick=${openLink}>Download the .apworld</a>`}<button class="link" onClick=${() => retryDefs(player)}>Try again</button></div></div>`}
       ${defs && !rows.length && html`<p class="note">${term ? 'No option mentions that. Try a different word.' : "Nothing's changed yet, so this game uses all its defaults."}</p>`}
       <div class="rows">${rows.slice(0, 150).map(([g, o]) => html`<${Row} key=${`${player.id}:${o.id}`} p=${player.id} o=${o} entry=${entry} names=${!!entry.names} value=${o.id in player.opts ? player.opts[o.id] : o.default} changed=${o.id in player.opts} mark=${state.marks[`${player.id}/${o.id}`]} group=${wide ? g : ''} disabled=${locked} problem=${problems.find((x) => x.id === o.id)} />`)}</div>
     </main>

@@ -1,5 +1,5 @@
 // Everything the page knows, and the only place that changes it.
-import { newDoc, validOp, apply, inverse, playerList, newId } from './doc.js';
+import { newDoc, validOp, apply, inverse, playerList, newId, allDone } from './doc.js';
 import { Room } from './room.js';
 import { catalog, defsFor, findGame, firstSource, sourceLabel, waitForDefs, versionsOf, onDefs, addCustom } from './catalog.js';
 import { openYaml, readOptions, isWeighted, same, findOption } from './yamlio.js';
@@ -10,7 +10,7 @@ const keep = (key, value) => { try { localStorage.setItem(`yaml-creator:${key}`,
 const saved = load('current', null);
 export const state = {
   id: saved?.id ?? newId(), doc: saved?.doc ?? newDoc(), view: 'games', sel: null, group: null, q: '', onlyChanged: false,
-  me: load('me', ''), room: { state: 'off', code: null, people: [], you: null }, feed: [], marks: {}, notice: null, busy: null,
+  me: load('me', ''), covers: load('covers', true), page: null, room: { state: 'off', code: null, people: [], you: null }, feed: [], marks: {}, notice: null, busy: null,
   undo: [], redo: [], follow: null, oneFile: load('oneFile', false), withFiles: load('withFiles', true),
   games: { q: '', s: [], p: [], by: 0, adult: load('adult', false), lim: {}, ver: {}, open: null }, version: 0,
 };
@@ -77,7 +77,7 @@ function describe(op, doc) {
     case 'own': return { what: op.v ? 'made it so people can only change their own games' : 'let everybody change every game', key: 'own' };
     case 'add': return { what: `added ${op.d.game}`, game, key: `add${op.p}` };
     case 'del': return { what: `removed ${p?.game}`, key: `del${op.p}` };
-    case 'set': return op.k === 'name' ? { what: `named the player ${op.v || '…'}`, game, key: `n${op.p}` } : op.k === 'src' ? { what: `switched to ${sourceLabel(op.v)}`, game, key: `s${op.p}` } : null;
+    case 'set': return op.k === 'done' ? { what: op.v ? `marked ${game} as done` : `is still working on ${game}`, key: `d${op.p}` } : op.k === 'name' ? { what: `named the player ${op.v || '…'}`, game, key: `n${op.p}` } : op.k === 'src' ? { what: `switched to ${sourceLabel(op.v)}`, game, key: `s${op.p}` } : null;
     case 'opts': return { what: Object.keys(op.v).length ? 'changed many options at once' : 'put every option back to default', game, key: `o${op.p}` };
     case 'opt': {
       const o = findOption(p && defsFor(p, doc).defs, op.o), name = o?.name ?? op.o;
@@ -107,7 +107,9 @@ export const mayEdit = (p) => !state.doc.own || state.room.state === 'off' || st
 export function change(ops, { undo = true, quiet = false } = {}) {
   const back = [], done = [], before = state.doc;
   let doc = state.doc;
-  for (const op of ops) {
+  for (const raw of ops) {
+    // In a room the server notes who added each game. Note the same thing here, so both agree.
+    const you = state.room.you, op = raw.t === 'add' && you && !(you.host && raw.d.by) ? { ...raw, d: { ...raw.d, by: you.id, byName: you.n } } : raw;
     if (!validOp(doc, op)) continue;
     if (op.p && op.t !== 'add' && !mayEdit(doc.players[op.p])) { notice(`Only ${doc.players[op.p].byName || 'the person who added it'} can change that game.`); continue; }
     const inv = inverse(doc, op);
@@ -127,9 +129,14 @@ export function change(ops, { undo = true, quiet = false } = {}) {
   if (!quiet) log(done, meCard(), before);
   if (room.state !== 'off') room.send(done);
   fixSelection();
+  tellWhenDone(before);
   persist();
   redraw();
   return true;
+}
+/** In a room, says so the moment the last game is marked done. */
+function tellWhenDone(before) {
+  if (state.room.state === 'on' && allDone(state.doc) && !allDone(before)) notice("Everyone's done! Anyone can download the YAMLs now.", 'info', { label: 'Go to Export', run: () => set({ view: 'export' }) });
 }
 function stepBack(from, to) {
   const step = state[from].pop();
@@ -164,6 +171,11 @@ export function addPlayer(d, go = false) {
   return p;
 }
 export function addGame(entry, version) {
+  if (!entry.core && !entry.id) {  // nothing to download automatically: its page has the links
+    const p = addPlayer({ game: entry.n, src: { type: 'page', n: entry.n } });
+    notice(`Added ${entry.n}. It needs its .apworld, which has to be downloaded by hand.`, 'warn', { label: 'Show me how', run: () => select(p) });
+    return p;
+  }
   const src = firstSource(entry, version);
   const game = src.type === 'core' ? entry.core.game : entry.game ?? entry.n;
   const p = addPlayer({ game, src });
@@ -218,6 +230,8 @@ export async function useCustom(row, forPlayer) {
   const src = { type: 'custom', h: row.h, file: row.file, version: row.version ?? '' };
   const def = { t: 'def', h: row.h, v };
   if (forPlayer && state.doc.players[forPlayer]) {
+    const page = state.doc.players[forPlayer].src?.type;
+    if (!page || page === 'page') renameGame(forPlayer, row.game);  // now we know what the game calls itself
     if (state.doc.players[forPlayer].game !== row.game) return notice(`That .apworld is for ${row.game}, not ${state.doc.players[forPlayer].game}.`, 'bad');
     change([def, { t: 'set', p: forPlayer, k: 'src', v: src }]);
   } else { change([def], { undo: false, quiet: true }); select(addPlayer({ game: row.game, src })); }
@@ -258,7 +272,9 @@ async function takeYaml(file) {
 // ---- rooms --------------------------------------------------------------------------------------
 export const room = new Room({
   onDoc: (doc) => {
+    const before = state.doc;
     state.doc = doc;
+    if (!arriving) tellWhenDone(before);
     if (arriving && playerList(doc).length) state.view = 'options';
     arriving = false;
     fixSelection(); persist(); redraw();

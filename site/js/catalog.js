@@ -33,6 +33,8 @@ export async function loadCatalog() {
   for (const g of catalog.games) for (const name of [g.core?.game, g.game]) if (name) { const old = catalog.byName.get(clean(name)); if (!old?.core || g.core) catalog.byName.set(clean(name), g); }
   return catalog;
 }
+/** The sheet's entry for a player's game, also for games that were added by their sheet name. */
+export const entryOf = (player) => (player.src?.type === 'index' && catalog.games.find((g) => g.id === player.src.id)) || findGame(player.game) || (player.src?.n && findGame(player.src.n)) || null;
 export const findGame = (name) => catalog.byName.get(clean(name));
 
 const lists = new Map();
@@ -52,7 +54,7 @@ export function sourceLabel(src) {
   if (src?.type === 'core') return `built into Archipelago ${catalog.ap ?? ''}`.trim();
   if (src?.type === 'index') return src.v;
   if (src?.type === 'custom') return src.version ? `${src.version} (your file)` : 'Your file';
-  return 'No version picked';
+  return src?.type === 'page' ? 'needs its .apworld' : 'no version picked';
 }
 export function newerThan(player) {
   if (player.src?.type !== 'index') return null;
@@ -86,7 +88,7 @@ export const onDefs = (fn) => { changed = fn; };
 
 function keyOf(player) {
   const s = player.src ?? {};
-  return s.type === 'core' ? `core:${player.game}` : s.type === 'index' ? `index:${s.id}:${s.v}` : s.type === 'custom' ? `custom:${s.h}` : '';
+  return s.type === 'core' ? `core:${player.game}` : s.type === 'index' ? `index:${s.id}:${s.v}` : s.type === 'custom' ? `custom:${s.h}` : s.type === 'page' ? `page:${s.n}` : '';
 }
 
 async function load(player, doc, say) {
@@ -96,6 +98,7 @@ async function load(player, doc, say) {
     if (!shared) throw Object.assign(new Error('gone'), { text: `This game uses ${player.byName || 'somebody'}'s own .apworld. Add the same file here to edit it.` });
     return { defs: shared.defs, names: shared.names ?? (await getFile(`defs:${s.h}`))?.names, version: s.version };
   }
+  if (s.type === 'page') throw Object.assign(new Error('page'), { text: 'This game has to be downloaded by hand.', byHand: true });
   let ref, version;
   if (s.type === 'core') {
     ref = findGame(player.game)?.core;
@@ -131,7 +134,7 @@ export function defsFor(player, doc) {
     entry = { state: 'loading', text: 'Loading its options…' };
     loaded.set(key, entry);
     const say = (text) => { entry.text = text; changed(); };
-    entry.promise = load(player, doc, say).then((r) => Object.assign(entry, r, { state: 'ready' }), (e) => Object.assign(entry, { state: 'error', text: e.text || e.message, link: e.link })).then(() => { changed(); return entry; });
+    entry.promise = load(player, doc, say).then((r) => Object.assign(entry, r, { state: 'ready' }), (e) => Object.assign(entry, { state: 'error', text: e.text || e.message, link: e.link, byHand: e.byHand })).then(() => { changed(); return entry; });
   }
   return entry;
 }

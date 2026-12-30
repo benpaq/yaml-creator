@@ -1,35 +1,56 @@
 // The game list, from the Archipelago Games Sheet.
-import { html, useRef } from './lib.js';
-import { state, setGames, addGame, takeFiles, customList, useCustom } from './store.js';
+import { html, useRef, useEffect } from './lib.js';
+import { state, set, setPref, setGames, addGame, takeFiles, replaceApworld, customList, useCustom, select } from './store.js';
 import { playerList } from './doc.js';
-import { catalog } from './catalog.js';
+import { catalog, entryOf } from './catalog.js';
 import { openLink } from './host.js';
+import { Cover, GameLinks, ByHand } from './cover.js';
 
 const STABILITY = ['Stable', 'Unstable', 'Broken on Main'], PR = ['Core', 'In Review', 'Not PRing', ''];
 const prName = (p) => p || 'None listed';
 const TONE = { Stable: 'good', Unstable: 'warn', 'Broken on Main': 'bad' };
 const norm = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 const initials = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => (/^\d+$/.test(w) ? w : w[0])).join('').toLowerCase();
-const Link = ({ to, children }) => html`<a href=${to} target="_blank" rel="noreferrer" onClick=${openLink}>${children}</a>`;
 
-function Details({ g }) {
-  const groups = [['Download pages', g.l], ['Setup', g.g], ['Help', g.d]].filter((x) => x[1]?.length);
-  return html`<div class="more">${groups.map(([t, links]) => html`<span>${t}: ${links.map(([l, u], i) => html`${i > 0 && ', '}<${Link} to=${u}>${l}<//>`)}</span>`)}
-    ${g.ai && html`<span>AI use, as listed on the sheet: ${g.ai}</span>`}${g.v && html`<span>${g.v.length} version${g.v.length > 1 ? 's' : ''} to pick from</span>`}</div>`;
+const versionsFor = (g) => [...(g.core ? [['core', `Built in${g.core.version ? ` (${g.core.version})` : ''}`]] : []), ...(g.v ?? []).map((v, i) => [v, i === (g.best ?? 0) ? `${v} (newest)` : v])];
+const pickedFor = (g) => state.games.ver[g.n] ?? (g.core ? 'core' : g.v?.[g.best ?? 0]);
+const timesAdded = (g) => playerList(state.doc).filter((p) => entryOf(p) === g).length;
+
+function Version({ g }) {
+  const list = versionsFor(g);
+  if (list.length > 1) return html`<select aria-label=${`${g.n} version`} value=${pickedFor(g)} onChange=${(e) => setGames({ ver: { ...state.games.ver, [g.n]: e.target.value } })}>${list.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>`;
+  return html`<span class="dim one">${list.length ? list[0][1] : 'Download by hand'}</span>`;
 }
+const Add = ({ g }) => { const n = timesAdded(g); return html`<button class="add" onClick=${() => addGame(g, pickedFor(g))}>${n ? 'Add another' : 'Add'}</button>`; };
+const Pills = ({ g }) => html`${g.a ? html`<span class="pill">18+</span>` : null}`;
 
-function GameRow({ g }) {
-  const s = state.games, open = s.open === g.n;
-  const has = playerList(state.doc).filter((p) => [g.core?.game, g.game].includes(p.game)).length;
-  const picked = s.ver[g.n] ?? (g.core ? 'core' : g.v?.[g.best ?? 0]);
-  const list = [...(g.core ? [['core', `Built in${g.core.version ? ` (${g.core.version})` : ''}`]] : []), ...(g.v ?? []).map((v, i) => [v, i === (g.best ?? 0) ? `${v} (newest)` : v])];
-  const page = g.l?.[0]?.[1], discord = /discord\.com/.test(page ?? '');
-  return html`<tr data-a=${`game:${g.n}`}>
-    <th scope="row"><button class="plain" aria-expanded=${open} onClick=${() => setGames({ open: open ? null : g.n })}>${g.n}</button>${g.a ? html`<span class="pill">18+</span>` : null}
-      ${g.t && html`<small class=${open ? '' : 'clip'}>${g.t}</small>`}${open && html`<${Details} g=${g} />`}</th>
-    <td class=${TONE[g.s] ?? ''}>${g.s}</td><td>${prName(g.p)}</td>
-    <td>${list.length > 1 ? html`<select aria-label=${`${g.n} version`} value=${picked} onChange=${(e) => setGames({ ver: { ...s.ver, [g.n]: e.target.value } })}>${list.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>` : list.length ? html`<span class="dim">${list[0][1]}</span>` : html`<span class="dim">${discord ? 'Only on Discord' : page ? 'On its own page' : 'No download listed'}</span>`}</td>
-    <td>${list.length ? html`<button class="add" onClick=${() => addGame(g, picked)}>${has ? 'Add another' : 'Add'}</button>` : page ? html`<${Link} to=${page}>Open page<//>` : null}</td></tr>`;
+const GameRow = ({ g }) => html`<tr data-a=${`game:${g.n}`}>
+  <th scope="row"><div class="who"><${Cover} g=${g} size="tiny" /><div><button class="plain" onClick=${() => set({ page: g.n })}>${g.n}</button><${Pills} g=${g} />${g.t && html`<small class="clip">${g.t}</small>`}</div></div></th>
+  <td class=${TONE[g.s] ?? ''}>${g.s}</td><td>${prName(g.p)}</td><td><${Version} g=${g} /></td><td><${Add} g=${g} /></td></tr>`;
+
+const GameCard = ({ g }) => html`<article class="game" data-a=${`game:${g.n}`}>
+  <button class="open" aria-label=${`About ${g.n}`} onClick=${() => set({ page: g.n })}><${Cover} g=${g} />${timesAdded(g) > 0 && html`<span class="in">In your multiworld</span>`}</button>
+  <h3>${g.n}<${Pills} g=${g} /></h3><p class="meta"><span class=${TONE[g.s] ?? ''}>${g.s}</span>${g.p && html`<span class="dim">${g.p}</span>`}</p>
+  <${Version} g=${g} /><${Add} g=${g} /></article>`;
+
+/** One game's own page: cover, notes, versions and every link the sheet has. */
+export function GamePage() {
+  const g = state.page && catalog.games.find((x) => x.n === state.page), box = useRef();
+  useEffect(() => {
+    if (!g) return undefined;
+    const back = document.activeElement, key = (e) => { if (e.key === 'Escape') set({ page: null }); };
+    box.current?.focus(); addEventListener('keydown', key);
+    return () => { removeEventListener('keydown', key); back?.focus?.(); };
+  }, [state.page]);
+  if (!g) return null;
+  const auto = versionsFor(g).length > 0, mine = playerList(state.doc).find((p) => entryOf(p) === g);
+  return html`<div class="veil" onPointerDown=${(e) => { if (e.target === e.currentTarget) set({ page: null }); }}><div class="gamepage pane" role="dialog" aria-modal="true" aria-label=${g.n} tabindex="-1" ref=${box}>
+    <button class="x" aria-label="Close" onClick=${() => set({ page: null })}>×</button><${Cover} g=${g} />
+    <div class="about1"><h2>${g.n}<${Pills} g=${g} /></h2><p class="meta"><span class=${TONE[g.s] ?? ''}>${g.s}</span><span>PR status: ${prName(g.p).toLowerCase() === 'none listed' ? 'none listed' : g.p}</span>${g.ai && html`<span>AI use: ${g.ai}</span>`}</p>
+      ${g.t && html`<p class="note1">${g.t}</p>`}
+      ${auto ? html`<div class="line"><${Version} g=${g} /><button class="main" onClick=${() => { addGame(g, pickedFor(g)); set({ page: null }); }}>${mine ? 'Add another' : 'Add to multiworld'}</button></div>`
+        : html`<${ByHand} g=${g} onFile=${(f) => { set({ page: null }); if (mine) { select(mine.id); replaceApworld(f, mine.id); } else takeFiles([f]); }} /><div class="line"><button class="second" onClick=${() => { addGame(g); set({ page: null }); }}>Add it now, get the file later</button></div>`}
+      <${GameLinks} g=${g} /></div></div></div>`;
 }
 
 export function Games() {
@@ -49,23 +70,23 @@ export function Games() {
   }
   const sections = [...buckets.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
   const chip = (on, label, go) => html`<button class="chip" aria-pressed=${on} onClick=${go}>${label}</button>`;
-  const step = sections.length === 1 ? 40 : s.by === 2 ? 6 : 10;
+  const step = (sections.length === 1 ? 40 : s.by === 2 ? 6 : 10) * (state.covers ? 2 : 1), jump = state.covers ? 60 : 50;
   const mine = customList().filter((c) => !term || norm(c.game).includes(term));
   return html`<main class="pane games">
-    <div class="filters"><div class="titles"><h1>Games</h1><span class="dim">${shown.length} shown, from the <${Link} to="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002">Archipelago Games Sheet<//></span>
+    <div class="filters"><div class="titles"><h1>Games</h1><span class="dim">${shown.length} shown, from the <a href="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002" target="_blank" rel="noreferrer" onClick=${openLink}>Archipelago Games Sheet</a></span>
       <label class="check"><input type="checkbox" checked=${s.adult} onChange=${(e) => setGames({ adult: e.target.checked })} />Show 18+</label>
+      <span class="modes" role="group" aria-label="Show as">${[[true, 'Covers'], [false, 'List']].map(([v, l]) => html`<button aria-pressed=${state.covers === v} onClick=${() => setPref('covers', v)}>${l}</button>`)}</span>
       <input type="search" aria-label="Search games" placeholder="Search games" value=${s.q} onInput=${(e) => setGames({ q: e.target.value, lim: {} })} />
       <button class="second" onClick=${() => file.current.click()}>Add custom .apworld</button>
       <input ref=${file} type="file" multiple accept=".apworld" class="vh" tabindex="-1" aria-label="Add custom .apworld" onChange=${(e) => { const f = [...e.target.files]; e.target.value = ''; takeFiles(f); }} /></div>
       <div class="chips"><div role="group" aria-label="Stability"><span class="dim">Stability</span>${STABILITY.map((x) => chip(s.s.includes(x), `${x} ${count('s', x)}`, () => flip('s', x)))}</div>
         <div role="group" aria-label="PR status"><span class="dim">PR status</span>${PR.map((x) => chip(s.p.includes(x), `${prName(x)} ${count('p', x)}`, () => flip('p', x)))}</div>
-        <div role="group" aria-label="Group by"><span class="dim">Group by</span>${['Stability', 'PR status', 'Both'].map((x, i) => chip(s.by === i, x, () => setGames({ by: i, lim: {} })))}</div>
-      </div></div>
-    ${mine.length > 0 && html`<section><h2>Your .apworlds</h2><div class="scroll"><table><tbody>${mine.map((c) => html`<tr><th scope="row">${c.game}<small>${c.file}</small></th><td colspan="3">${c.version ?? ''}</td><td><button class="add" onClick=${() => useCustom(c)}>Add</button></td></tr>`)}</tbody></table></div></section>`}
+        <div role="group" aria-label="Group by"><span class="dim">Group by</span>${['Stability', 'PR status', 'Both'].map((x, i) => chip(s.by === i, x, () => setGames({ by: i, lim: {} })))}</div></div></div>
+    ${mine.length > 0 && html`<section><h2>Your .apworlds</h2><div class="scroll"><table class="own1"><tbody>${mine.map((c) => html`<tr><th scope="row">${c.game}<small>${c.file}</small></th><td>${c.version ?? ''}</td><td><button class="add" onClick=${() => useCustom(c)}>Add</button></td></tr>`)}</tbody></table></div></section>`}
     ${!shown.length && html`<p class="note">No games match. Clear a filter, or add the .apworld yourself.</p>`}
-    ${sections.map((b) => { const lim = s.lim[b.key] ?? step, rest = b.rows.length - lim; return html`<section key=${b.key}><h2>${b.t} <span class="dim">${b.rows.length} ${b.rows.length === 1 ? 'game' : 'games'}</span></h2>
-      <div class="scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Stability</th><th scope="col">PR status</th><th scope="col">Version</th><th scope="col"><span class="vh">Add</span></th></tr></thead>
-      <tbody>${b.rows.slice(0, lim).map((g) => html`<${GameRow} key=${g.n} g=${g} />`)}</tbody></table></div>
-      ${rest > 0 && html`<button class="link" onClick=${() => setGames({ lim: { ...s.lim, [b.key]: lim + 50 } })}>Show ${Math.min(50, rest)} more</button>`}</section>`; })}
+    ${sections.map((b) => { const lim = s.lim[b.key] ?? step, rest = b.rows.length - lim, rows = b.rows.slice(0, lim); return html`<section key=${b.key}><h2>${b.t} <span class="dim">${b.rows.length} ${b.rows.length === 1 ? 'game' : 'games'}</span></h2>
+      ${state.covers ? html`<div class="grid">${rows.map((g) => html`<${GameCard} key=${g.n} g=${g} />`)}</div>`
+        : html`<div class="scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Stability</th><th scope="col">PR status</th><th scope="col">Version</th><th scope="col"><span class="vh">Add</span></th></tr></thead><tbody>${rows.map((g) => html`<${GameRow} key=${g.n} g=${g} />`)}</tbody></table></div>`}
+      ${rest > 0 && html`<button class="link" onClick=${() => setGames({ lim: { ...s.lim, [b.key]: lim + jump } })}>Show ${Math.min(jump, rest)} more</button>`}</section>`; })}
   </main>`;
 }

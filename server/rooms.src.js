@@ -119,8 +119,8 @@ export function createRooms({ dir, log = console, keepDays = 60, maxRooms = 2000
     const good = [];
     let refused = null;
     for (const raw of ops) {
-      // Who added a game is decided here, not by the page.
-      const op = raw?.t === 'add' && raw.d && typeof raw.d === 'object' ? { ...raw, d: { ...raw.d, ...(raw.back && me.host ? {} : { by: me.id, byName: me.n }) } } : raw;
+      // Who added a game is decided here, not by the page. Only the host can put somebody else's game back.
+      const op = raw?.t === 'add' && raw.d && typeof raw.d === 'object' ? { ...raw, d: { ...raw.d, ...(me.host && /^[0-9a-f]{12}$/.test(raw.d.by) ? {} : { by: me.id, byName: me.n }) } } : raw;
       if (!validOp(room.doc, op)) { refused = 'bad'; continue; }
       if (!allowed(room.doc, op, me)) { refused = 'own'; continue; }
       const next = apply(room.doc, op);
@@ -160,8 +160,8 @@ export function createRooms({ dir, log = console, keepDays = 60, maxRooms = 2000
           if (message.t === 'join' || message.t === 'create') me = join(ws, message, address) || null;
         } else if (message.t === 'ops') change(me, message);
         else if (message.t === 'at') {
-          const { v, p, g, a, x, y } = message, text = (s) => (typeof s === 'string' ? s.slice(0, 120) : undefined), part = (n) => (Number.isFinite(n) ? Math.max(-1, Math.min(2, n)) : undefined);
-          me.at = { v: text(v), p: text(p), g: text(g), a: text(a), x: part(x), y: part(y) };
+          const { v, p, g, a, x, y, vx, vy } = message, speed = (n) => (Number.isFinite(n) ? Math.max(-60, Math.min(60, n)) : 0), text = (s) => (typeof s === 'string' ? s.slice(0, 120) : undefined), part = (n) => (Number.isFinite(n) ? Math.max(-1, Math.min(2, n)) : undefined);
+          me.at = { v: text(v), p: text(p), g: text(g), a: text(a), x: part(x), y: part(y), vx: speed(vx), vy: speed(vy) };
           others(me.room, me, { t: 'at', id: me.id, at: me.at });
         } else if (message.t === 'rename') {
           me.n = String(message.n || '').trim().slice(0, 24) || me.n;

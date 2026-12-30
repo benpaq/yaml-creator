@@ -10,6 +10,7 @@ The Archipelago logo © 2022 by Krista Corkos and Christopher Wilson is licensed
 
 - [Archipelago Games Sheet](https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw), kept by the Archipelago community
 - [APWorld index](https://github.com/silasary/apworlds) by silasary: releases, download addresses and checksums
+- Covers are shown from [IGDB.com](https://www.igdb.com) and belong to each game's publisher. IGDB is free for non-commercial use. No pictures are copied here.
 - Option names and descriptions come from each game's .apworld and belong to its authors. The .apworlds themselves aren't copied here.
 
 ## Code

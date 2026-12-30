@@ -93,6 +93,13 @@ jobs:
             git fetch -q --depth 1 origin data
             git archive FETCH_HEAD catalog.json versions | tar -x -C data
           fi
+      - name: Find covers
+        env:
+          IGDB_ID: ${{ secrets.IGDB_ID }}
+          IGDB_SECRET: ${{ secrets.IGDB_SECRET }}
+        run: |
+          if git fetch -q --depth 1 origin data 2>/dev/null; then git archive FETCH_HEAD covers.json 2>/dev/null | tar -x -C data || true; fi
+          python tools/find_covers.py --data data
       - name: Build the site
         env: { BUILD_NUMBER: "${{ github.run_number }}" }
         run: |

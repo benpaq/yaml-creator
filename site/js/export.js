@@ -1,8 +1,9 @@
 // Checks everything, then saves it: into the Archipelago folder (app) or as a .zip (website and app).
 import { html, useState } from './lib.js';
 import { state, set, setPref, change, select, notice, pickVersion, nextName, mayEdit } from './store.js';
-import { playerList } from './doc.js';
-import { defsFor, waitForDefs, versionsOf, apworldBytes, sourceLabel, newerThan, findGame } from './catalog.js';
+import { playerList, allDone } from './doc.js';
+import { PlayerCover } from './cover.js';
+import { defsFor, waitForDefs, versionsOf, apworldBytes, sourceLabel, newerThan, findGame, entryOf } from './catalog.js';
 import { checkNames, checkOptions, writeYaml } from './yamlio.js';
 import { YamlView, yamlOf } from './options.js';
 import { host, saveFile, openLink } from './host.js';
@@ -16,6 +17,7 @@ function problemsOf(p, nameProblems) {
   const n = Object.keys(p.opts).length;
   if (nameProblems[p.id]) return { tone: 'bad', text: nameProblems[p.id], fix: ['Rename', () => change([{ t: 'set', p: p.id, k: 'name', v: nextName() }])] };
   if (real.length) return { tone: 'bad', text: real.length === 1 ? real[0].text : `${real.length} options have values that won't work`, fix: ['Show', () => { select(p.id); set({ onlyChanged: true }); }] };
+  if (p.src?.type === 'page') return { tone: 'bad', text: 'Needs its .apworld, downloaded by hand', fix: ['Show me', () => select(p.id)] };
   if (entry.state === 'error') return { tone: 'warn', text: "Its options couldn't be checked" };
   const newer = newerThan(p);
   if (newer) return { tone: 'warn', text: `${newer} is out`, fix: ['Update', () => pickVersion(p.id, newer)] };
@@ -34,7 +36,8 @@ async function neededFiles(players) {
       const base = decodeURIComponent(release.url.split('/').pop()), file = base.replace(/\.apworld$/i, '').toLowerCase() === p.src.id.toLowerCase() ? base : `${p.src.id}.apworld`;
       const other = files.get(file.toLowerCase());
       if (other && other.v !== p.src.v) other.clash = p.game; else if (!other) files.set(file.toLowerCase(), { file, id: p.src.id, v: p.src.v, release, game: p.game });
-    } else if (p.src?.type === 'custom') files.set(p.src.file.toLowerCase(), { file: p.src.file, custom: p.src.h, game: p.game, by: p.byName });
+    } else if (p.src?.type === 'page') files.set(`page:${p.game}`, { file: `${p.game}'s .apworld`, game: p.game, links: entryOf(p)?.l ?? [] });
+    else if (p.src?.type === 'custom') files.set(p.src.file.toLowerCase(), { file: p.src.file, custom: p.src.h, game: p.game, by: p.byName });
   }
   return [...files.values()];
 }
@@ -53,7 +56,7 @@ async function collect(players) {
 }
 
 export function Export() {
-  const [busy, setBusy] = useState(null), [done, setDone] = useState(null), [missing, setMissing] = useState([]), [clear, setClear] = useState(false);
+  const [busy, setBusy] = useState(null), [done, setDone] = useState(null), [missing, setMissing] = useState([]), [clear, setClear] = useState(false), [early, setEarly] = useState(false);
   const players = playerList(state.doc), names = checkNames(players), rows = players.map((p) => [p, problemsOf(p, names)]);
   const bad = rows.filter((r) => r[1].tone === 'bad').length, shown = players.find((p) => p.id === state.sel) ?? players[0];
   if (!players.length) return html`<main class="pane blank"><h1>Nothing to export yet</h1><p>Add a game first.</p><button class="main" onClick=${() => set({ view: 'games' })}>Pick a game</button></main>`;
@@ -70,7 +73,8 @@ export function Export() {
       if (kind === 'folder') {
         const apworlds = [];
         for (const f of files) {
-          if (f.release) apworlds.push({ file: f.file, url: f.release.url, sha256: f.release.sha256 });
+          if (f.links) lost.push(f);
+          else if (f.release) apworlds.push({ file: f.file, url: f.release.url, sha256: f.release.sha256 });
           else { const bytes = await getFile(`custom:${f.custom}`); if (bytes) apworlds.push({ file: f.file, b64: toBase64(bytes) }); else lost.push(f); }
         }
         setBusy(apworlds.length ? 'Downloading the .apworlds…' : 'Saving…');
@@ -89,7 +93,7 @@ export function Export() {
             zip[`custom_worlds/${f.file}`] = [new Uint8Array(bytes), { level: 0 }];
           } catch { lost.push(f); }
         }
-        if (lost.length) zip['Get these too.txt'] = strToU8(`These .apworlds aren't in this zip. Put them in Archipelago's custom_worlds folder.\r\n\r\n${lost.map((f) => `${f.game}: ${f.release?.url ?? `ask ${f.by || 'the person who added it'} for ${f.file}`}`).join('\r\n')}\r\n`);
+        if (lost.length) zip['Get these too.txt'] = strToU8(`These .apworlds aren't in this zip. Put them in Archipelago's custom_worlds folder.\r\n\r\n${lost.map((f) => `${f.game}: ${f.release?.url ?? (f.links ? f.links.map((l) => l[1]).join('  or  ') || 'no link on the sheet' : null) ?? `ask ${f.by || 'the person who added it'} for ${f.file}`}`).join('\r\n')}\r\n`);
         saveFile(`${safe(state.doc.name)}.zip`, zipSync(zip));
         setDone(lost.length ? 'Downloaded, except for the files below.' : 'Downloaded. Unzip it into your Archipelago folder.');
       }
@@ -98,10 +102,11 @@ export function Export() {
     setBusy(null);
     return undefined;
   }
-  const ap = state.archipelago;
+  const ap = state.archipelago, together = state.room.state !== 'off', waiting = players.filter((p) => !p.done), held = together && !allDone(state.doc) && !early;
+  const names1 = [...new Set(waiting.map((p) => p.byName || p.name))];
   return html`<main class="pane export"><div class="wide2"><div class="left"><h1>${bad ? `${bad} thing${bad > 1 ? 's' : ''} to fix` : 'Ready to export'}</h1>
-    <p class="dim">${players.length} ${players.length === 1 ? 'player' : 'players'} in ${state.doc.name || 'this multiworld'}.</p>
-    ${rows.map(([p, r]) => html`<div class=${`card${p.id === shown.id ? ' on' : ''}`} data-a=${`export:${p.id}`}><div><b>${p.game}</b><small>${safe(p.name)}.yaml, ${sourceLabel(p.src)}</small></div><span class=${r.tone}>${r.text}</span>
+    <p class="dim">${players.length} ${players.length === 1 ? 'player' : 'players'} in ${state.doc.name || 'this multiworld'}${together ? `, ${players.length - waiting.length} done` : ''}.</p>
+    ${rows.map(([p, r]) => html`<div class=${`card${p.id === shown.id ? ' on' : ''}`} data-a=${`export:${p.id}`}><${PlayerCover} p=${p} /><div><b>${p.game}</b><small>${safe(p.name)}.yaml, ${sourceLabel(p.src)}</small></div><span class=${r.tone}>${r.text}${together && html`<small class=${p.done ? 'good' : ''}>${p.done ? 'Done' : `${p.byName || p.name} isn't done yet`}</small>`}</span>
       ${r.fix && mayEdit(p) && html`<button class="second" onClick=${r.fix[1]}>${r.fix[0]}</button>`}<button class="link" onClick=${() => set({ sel: p.id })}>View</button><button class="link" onClick=${() => select(p.id)}>Edit</button></div>`)}
     <div class="head"><h2>${safe(shown.name)}.yaml</h2><button class="link" onClick=${() => navigator.clipboard.writeText(yamlOf(shown, true)).then(() => notice('Copied.'), () => notice("Couldn't copy it.", 'bad'))}>Copy</button><button class="link" onClick=${() => saveFile(`${safe(shown.name)}.yaml`, yamlOf(shown, true))}>Download</button></div>
     <div class="pane code tall"><${YamlView} text=${yamlOf(shown, true)} /></div></div>
@@ -110,10 +115,10 @@ export function Export() {
       <label class="check"><input type="checkbox" checked=${state.withFiles} onChange=${(e) => setPref('withFiles', e.target.checked)} />Include the .apworld files</label>
       ${host && ap && html`<label class="check"><input type="checkbox" checked=${clear} onChange=${(e) => setClear(e.target.checked)} />Move other YAMLs out of Players</label>`}
       <pre>${tree}</pre>
-      ${host ? html`${ap ? html`<button class="main" disabled=${!!busy} onClick=${() => run('folder')}>${busy ?? 'Save to my Archipelago folder'}</button>` : html`<button class="main" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Find my Archipelago folder</button>`}<button class="second" disabled=${!!busy} onClick=${() => run('zip')}>Save as a .zip</button>`
+      ${held ? html`<div class="missing" role="status"><p><b>Waiting for ${names1.slice(0, 3).join(', ')}${names1.length > 3 ? ` and ${names1.length - 3} more` : ''}</b></p><p>Once every game is marked done, anyone here can download the zip.</p><button class="link" onClick=${() => setEarly(true)}>Download it now anyway</button></div>` : host ? html`${ap ? html`<button class="main" disabled=${!!busy} onClick=${() => run('folder')}>${busy ?? 'Save to my Archipelago folder'}</button>` : html`<button class="main" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Find my Archipelago folder</button>`}<button class="second" disabled=${!!busy} onClick=${() => run('zip')}>Save as a .zip</button>`
         : html`<button class="main" disabled=${!!busy} onClick=${() => run('zip')}>${busy ?? 'Download everything (.zip)'}</button>`}
       ${done && html`<p class="good" role="status">${done}${host && ap ? html` <button class="link" onClick=${() => host.call('openFolder')}>Open the folder</button>` : ''}</p>`}
-      ${missing.length > 0 && html`<div class="missing">${missing.map((f) => html`<p>${f.release ? html`<a href=${f.release.url} target="_blank" rel="noreferrer" onClick=${openLink}>${f.file}</a>` : html`${f.file}: ask ${f.by || 'whoever added it'} for this one`}</p>`)}<p class="dim">Put ${missing.length > 1 ? 'these' : 'this'} in Archipelago's custom_worlds folder.</p></div>`}
+      ${missing.length > 0 && html`<div class="missing">${missing.map((f) => html`<p>${f.release ? html`<a href=${f.release.url} target="_blank" rel="noreferrer" onClick=${openLink}>${f.file}</a>` : f.links ? html`${f.file}: ${f.links.length ? f.links.map(([l, u], i) => html`${i > 0 && ', '}<a href=${u} target="_blank" rel="noreferrer" onClick=${openLink}>${l}</a>`) : 'the sheet has no link for it'}` : html`${f.file}: ask ${f.by || 'whoever added it'} for this one`}</p>`)}<p class="dim">Put ${missing.length > 1 ? 'these' : 'this'} in Archipelago's custom_worlds folder.</p></div>`}
       <p class="dim">${host ? (ap ? html`Goes into ${ap.path}. Files it replaces are kept in a backup folder. <button class="link" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Change</button>` : "Archipelago wasn't found in the usual place.") : 'Unzip it into your Archipelago folder. The Windows app does this step for you.'}</p>
     </div></div></main>`;
 }
