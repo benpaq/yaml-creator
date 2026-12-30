@@ -7,9 +7,13 @@ import { Cursors, shareCursor } from './cursors.js';
 import { Options } from './options.js';
 import { Export } from './export.js';
 import { host, openLink } from './host.js';
-import { SITE, BUILD } from './config.js';
+import { SITE, BUILD, REPO } from './config.js';
 
 const VIEWS = [['games', 'Games'], ['options', 'Options'], ['export', 'Export']];
+/** On Windows this downloads the installer straight away. Anywhere else it opens the downloads page, since the app is Windows only. */
+const GetApp = () => (/Windows/.test(navigator.userAgent)
+  ? html`<a class="main get" href=${`https://github.com/${REPO}/releases/latest/download/YamlCreatorSetup.exe`} onClick=${() => notice('Downloading the app. If Windows warns you about it, click More info, then Run anyway.')}>Get the app</a>`
+  : html`<a class="main get" href="https://downloads.armeniabot.com" target="_blank" rel="noreferrer">Get the app</a>`);
 const Link = ({ to, children, cls }) => html`<a class=${cls} href=${to} target="_blank" rel="noreferrer" onClick=${openLink}>${children}</a>`;
 
 /** Closes a pop-up when you click elsewhere or press Escape. */
@@ -100,7 +104,7 @@ function App() {
   const View = { games: Games, options: Options, export: Export }[state.view];
   return html`<header><span class="brand"><img src="img/ap-icon.png" alt="" width="35" height="36" /><span><img src="img/ap-wordmark.png" alt="Archipelago" width="145" height="30" /><small>YAML Creator</small></span></span>
       <${Project} /><nav aria-label="Steps">${VIEWS.map(([v, l]) => html`<button aria-current=${state.view === v ? 'page' : undefined} onClick=${() => set({ view: v, follow: null })}>${l}</button>`)}</nav>
-      <span class="gap"></span><${People} /><${Invite} />${!host && html`<${Link} cls="get" to="https://downloads.armeniabot.com">Get the Windows app<//>`}<${About} /></header>
+      <span class="gap"></span><${People} /><${Invite} />${!host && html`<${GetApp} />`}<${About} /></header>
     <${View} />
     ${state.busy && html`<div class="toast busy" role="status"><span class="spin"></span>${state.busy}</div>`}
     ${!state.busy && state.notice && html`<div class=${`toast ${state.notice.kind}`} role="status">${state.notice.text}${state.notice.action && html`<button class="link" onClick=${() => { state.notice.action.run(); set({ notice: null }); }}>${state.notice.action.label}</button>`}<button class="x" aria-label="Close" onClick=${() => set({ notice: null })}>×</button></div>`}
