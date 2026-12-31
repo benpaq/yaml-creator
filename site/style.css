@@ -88,6 +88,10 @@ a.get,a.get:hover{color:var(--hotink)}a.get{padding:9px 16px;font-size:15px;text
 .chips{display:flex;flex-wrap:wrap;gap:9px 24px;margin-top:13px;font-size:14px;align-items:center}.chips>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .games section h2{margin:24px 0 10px;font:700 22px var(--head)}.games section h2 .dim{font:15px "Figtree Variable",sans-serif;margin-left:6px}.showmore{margin-top:12px}.showmore .link{padding:9px 4px}
 .scroll{position:relative;overflow-x:auto;border-radius:12px;background:var(--panel)}
+/* Column names stay put while the list moves: under the filters, or at the top once the filters scroll away too (920px and under).
+   Narrower than 680px the table scrolls sideways, and a box that scrolls keeps its header inside. */
+@media(min-width:680px){.games{--stick:calc(var(--bar,130px) - 1px);scroll-padding-top:calc(var(--bar,130px) + 50px)}.games .scroll{overflow:clip}.games thead th{position:sticky;top:var(--stick);z-index:2;background:var(--panel);box-shadow:inset 0 -1px var(--line)}}
+@media(min-width:680px) and (max-width:920px){html{scroll-padding-top:50px}.games{--stick:0px}}
 table{width:100%;min-width:760px;border-collapse:collapse;table-layout:fixed;text-align:left}th,td{padding:9px 12px;vertical-align:middle;border-top:1px solid var(--line);font-weight:400}thead th{border-top:0;font-size:13px;font-weight:600;color:var(--dim)}th:first-child{width:40%;padding-left:16px}th:nth-child(2){width:13%}th:nth-child(3){width:12%}th:nth-child(4){width:21%}th:last-child,td:last-child{text-align:right;padding-right:16px}tbody th{font-weight:600}tbody small{font-weight:400}
 td select{width:100%;padding:6px 9px;font-size:14px;background:var(--bg)}.add{background:var(--up);border:1px solid #46808a;border-radius:9px;padding:7px 15px;font-size:14px;font-weight:600;white-space:nowrap}.add:hover{background:var(--hot);border-color:var(--hot);color:var(--hotink)}
 .clip{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.pill{margin-left:8px;padding:1px 7px;border-radius:8px;font-size:12px;background:#4a2530;color:#ffc6d2}

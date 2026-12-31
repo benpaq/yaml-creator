@@ -53,7 +53,14 @@ export function GamePage() {
 }
 
 export function Games() {
-  const s = state.games, file = useRef();
+  const s = state.games, file = useRef(), bar = useRef();
+  // The column names stop right under the filters, which take one line or several depending on the window.
+  useEffect(() => {
+    if (!bar.current) return undefined;
+    const fit = new ResizeObserver(() => { if (bar.current) bar.current.parentNode.style.setProperty('--bar', `${bar.current.offsetHeight}px`); });
+    fit.observe(bar.current);
+    return () => fit.disconnect();
+  }, [catalog.ready]);
   if (!catalog.ready) return html`<main class="pane blank">${catalog.error ? html`<h1>The game list didn't load</h1><p>${catalog.error}</p><button class="main" onClick=${() => location.reload()}>Try again</button>` : html`<p class="note"><span class="spin"></span>Loading the game list…</p>`}</main>`;
   const term = norm(s.q), short = s.q.trim().toLowerCase();
   const pool = catalog.games.filter((g) => (s.adult || !g.a) && (!term || norm(g.n).includes(term) || norm(g.game ?? '').includes(term) || (short.length > 1 && initials(g.n).startsWith(short))));
@@ -74,7 +81,7 @@ export function Games() {
   for (const p of playerList(state.doc)) { const g = entryOf(p); added.set(g, (added.get(g) ?? 0) + 1); }
   const mine = customList().filter((c) => !term || norm(c.game).includes(term));
   return html`<main class="pane games">
-    <div class="filters"><div class="titles"><h1>Games</h1><span class="dim">${shown.length} shown, from the <a href="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002" target="_blank" rel="noreferrer" onClick=${openLink}>Archipelago Games Sheet</a></span>
+    <div class="filters" ref=${bar}><div class="titles"><h1>Games</h1><span class="dim">${shown.length} shown, from the <a href="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002" target="_blank" rel="noreferrer" onClick=${openLink}>Archipelago Games Sheet</a></span>
       <label class="check"><input type="checkbox" checked=${s.adult} onChange=${(e) => setGames({ adult: e.target.checked })} />Show 18+</label>
       <input type="search" aria-label="Search games" placeholder="Search games" value=${s.q} onInput=${(e) => setGames({ q: e.target.value, lim: {} })} />
       <button class="second" onClick=${() => file.current.click()}>Add custom .apworld</button>
