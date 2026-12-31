@@ -13,8 +13,8 @@ async function run(js) {
 const until = async (js, seconds) => { let last; for (let i = 0; i < seconds; i++) { try { last = await run(js); if (last) return last; } catch (e) { last = e.message ?? 'no page'; } await sleep(1000); } throw new Error(`Gave up waiting: ${last}`); };
 if (want === 'ask') {
   let text = await until(`document.querySelector('.update')?.innerText`, 60);
-  // GitHub can go on naming the release before this one for a little while, so look again before calling it wrong.
-  for (let i = 0; i < 12 && !text.includes(`Build ${build} `); i++) {
+  // GitHub can go on naming the release before this one for a few minutes, so look again before calling it wrong.
+  for (let i = 0; i < 40 && !text.includes(`Build ${build} `); i++) {
     console.log(`Offered something else, looking again: ${text.replace(/\s+/g, ' ').slice(0, 60)}`);
     await sleep(5000);
     await run(`[...document.querySelectorAll('.update button')].find((b) => b.textContent === 'Later')?.click()`);

@@ -25,6 +25,9 @@ namespace YamlCreator
             request.Method = "HEAD";
             request.AllowAutoRedirect = false; // it redirects to .../releases/tag/build-N
             request.UserAgent = "YamlCreator/" + AppInfo.Version;
+            // Right after a release GitHub's servers disagree about the newest one for a while. A new connection can reach another server.
+            request.KeepAlive = false;
+            request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             request.Timeout = timeout;
             using (var response = (HttpWebResponse)request.GetResponse())
             {
