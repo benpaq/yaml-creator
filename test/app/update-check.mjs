@@ -12,7 +12,15 @@ async function run(js) {
 }
 const until = async (js, seconds) => { let last; for (let i = 0; i < seconds; i++) { try { last = await run(js); if (last) return last; } catch (e) { last = e.message ?? 'no page'; } await sleep(1000); } throw new Error(`Gave up waiting: ${last}`); };
 if (want === 'ask') {
-  const text = await until(`document.querySelector('.update')?.innerText`, 60);
+  let text = await until(`document.querySelector('.update')?.innerText`, 60);
+  // GitHub can go on naming the release before this one for a little while, so look again before calling it wrong.
+  for (let i = 0; i < 12 && !text.includes(`Build ${build} `); i++) {
+    console.log(`Offered something else, looking again: ${text.replace(/\s+/g, ' ').slice(0, 60)}`);
+    await sleep(5000);
+    await run(`[...document.querySelectorAll('.update button')].find((b) => b.textContent === 'Later')?.click()`);
+    await run(`location.reload()`); await sleep(2000);
+    text = await until(`document.querySelector('.update')?.innerText`, 60);
+  }
   console.log(text);
   if (!text.includes(`Build ${build} `)) throw new Error(`It should offer build ${build}`);
   if (process.argv[4] === 'click') { await run(`document.querySelector('.update .main').click()`); console.log('Clicked Update now'); }

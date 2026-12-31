@@ -1,5 +1,5 @@
 // The game list, from the Archipelago Games Sheet.
-import { html, useRef, useEffect } from './lib.js';
+import { html, memo, useRef, useEffect } from './lib.js';
 import { state, set, setGames, addGame, takeFiles, replaceApworld, customList, useCustom, select } from './store.js';
 import { playerList } from './doc.js';
 import { catalog, entryOf } from './catalog.js';
@@ -25,9 +25,12 @@ const Add = ({ g }) => { const n = timesAdded(g); return html`<button class="add
 const Pills = ({ g }) => html`${g.a ? html`<span class="pill">18+</span>` : null}`;
 
 /** One line in the list. Clicking anywhere on it opens the game's page, except on its own version box and button. */
-const GameRow = ({ g }) => html`<tr class="row" data-a=${`game:${g.n}`} onClick=${(e) => { if (!e.target.closest('select,.add')) set({ page: g.n }); }}>
+const Row = ({ g }) => html`<tr class="row" data-a=${`game:${g.n}`} onClick=${(e) => { if (!e.target.closest('select,.add')) set({ page: g.n }); }}>
   <th scope="row"><button class="plain">${g.n}</button><${Pills} g=${g} />${g.t && html`<small class="clip">${g.t}</small>`}</th>
   <td class=${TONE[g.s] ?? ''}>${g.s}</td><td>${prName(g.p)}</td><td><${Version} g=${g} /></td><td><${Add} g=${g} /></td></tr>`;
+
+/** With every game shown there are hundreds of rows, and a live room redraws often. A row only follows when it has changed itself. */
+const GameRow = memo(Row);
 
 /** One game's own page: cover, notes, versions and every link the sheet has. */
 export function GamePage() {
@@ -67,6 +70,8 @@ export function Games() {
   const sections = [...buckets.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
   const chip = (on, label, go) => html`<button class="chip" aria-pressed=${on} onClick=${go}>${label}</button>`;
   const step = sections.length === 1 ? 40 : s.by === 2 ? 6 : 10, jump = 50;
+  const added = new Map();
+  for (const p of playerList(state.doc)) { const g = entryOf(p); added.set(g, (added.get(g) ?? 0) + 1); }
   const mine = customList().filter((c) => !term || norm(c.game).includes(term));
   return html`<main class="pane games">
     <div class="filters"><div class="titles"><h1>Games</h1><span class="dim">${shown.length} shown, from the <a href="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/edit?gid=58422002" target="_blank" rel="noreferrer" onClick=${openLink}>Archipelago Games Sheet</a></span>
@@ -80,7 +85,8 @@ export function Games() {
     ${mine.length > 0 && html`<section><h2>Your .apworlds</h2><div class="scroll"><table class="own1"><tbody>${mine.map((c) => html`<tr><th scope="row">${c.game}<small>${c.file}</small></th><td>${c.version ?? ''}</td><td><button class="add" onClick=${() => useCustom(c)}>Add</button></td></tr>`)}</tbody></table></div></section>`}
     ${!shown.length && html`<p class="note">No games match. Clear a filter, or add the .apworld yourself.</p>`}
     ${sections.map((b) => { const lim = s.lim[b.key] ?? step, rest = b.rows.length - lim, rows = b.rows.slice(0, lim); return html`<section key=${b.key}><h2>${b.t} <span class="dim">${b.rows.length} ${b.rows.length === 1 ? 'game' : 'games'}</span></h2>
-      <div class="scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Stability</th><th scope="col">PR status</th><th scope="col">Version</th><th scope="col"><span class="vh">Add</span></th></tr></thead><tbody>${rows.map((g) => html`<${GameRow} key=${g.n} g=${g} />`)}</tbody></table></div>
-      ${rest > 0 && html`<button class="link" onClick=${() => setGames({ lim: { ...s.lim, [b.key]: lim + jump } })}>Show ${Math.min(jump, rest)} more</button>`}</section>`; })}
+      <div class="scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Stability</th><th scope="col">PR status</th><th scope="col">Version</th><th scope="col"><span class="vh">Add</span></th></tr></thead><tbody>${rows.map((g) => html`<${GameRow} key=${g.n} g=${g} ver=${pickedFor(g)} added=${added.get(g) ?? 0} />`)}</tbody></table></div>
+      ${rest > 0 && html`<div class="line showmore"><button class="second" onClick=${() => setGames({ lim: { ...s.lim, [b.key]: Infinity } })}>Show all ${b.rows.length}</button>
+        ${rest > jump && html`<button class="link" onClick=${() => setGames({ lim: { ...s.lim, [b.key]: lim + jump } })}>Show ${jump} more</button>`}</div>`}</section>`; })}
   </main>`;
 }
