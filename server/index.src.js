@@ -3,6 +3,8 @@
 // It doesn't open a port of its own. It answers only addresses that start with /yaml-rooms on the web
 // server the bot already runs (play.armeniabot.com); every other request goes to the bot exactly as before.
 import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createRooms } from './rooms.src.js';
@@ -72,21 +74,65 @@ export function createHandler({ dir, log = console, site = SITE, origins = ORIGI
 
 const mine = (req) => typeof req?.url === 'string' && (req.url === PREFIX || /^\/yaml-rooms[/?]/.test(req.url));
 
-/** Answers /yaml-rooms on every web server in this process, and leaves everything else alone. */
+/**
+ * Answers /yaml-rooms on every web server in this process, http or https, and leaves everything else alone.
+ * It doesn't matter whether a server was started before or after this runs. Returns the servers it's on and how to undo it.
+ */
 export function hook(handler) {
-  const original = http.Server.prototype.emit;
-  const ready = new WeakSet();
-  http.Server.prototype.emit = function emit(event, req, ...rest) {
-    if (event === 'listening' && !ready.has(this)) {
-      // Node only offers WebSocket requests to servers that listen for them.
-      ready.add(this);
-      if (this.listenerCount('upgrade') === 0) this.on('upgrade', (r, socket) => { if (!mine(r)) socket.destroy(); });
-    }
+  const servers = new Set(), undo = [];
+  const answer = (emit) => function emitWithRooms(event, req, ...rest) {
+    if (event === 'listening') take(this);
+    if (event === 'close') servers.delete(this);
     if (event === 'request' && mine(req)) { handler.request(req, rest[0]); return true; }
     if (event === 'upgrade' && mine(req)) { handler.upgrade(req, rest[0], rest[1]); return true; }
-    return original.call(this, event, req, ...rest);
+    return emit.call(this, event, req, ...rest);
   };
-  return () => { http.Server.prototype.emit = original; };
+  function take(server) {
+    if (servers.has(server)) return;
+    servers.add(server);
+    // Node only offers WebSocket requests to servers that listen for them.
+    if (server.listenerCount('upgrade') === 0) server.on('upgrade', (req, socket) => { if (!mine(req)) socket.destroy(); });
+  }
+  const patched = new Set();
+  function patch(target) {
+    const own = Object.hasOwn(target, 'emit'), before = target.emit, after = answer(before);
+    target.emit = after; patched.add(after);
+    undo.push(() => { if (own) target.emit = before; else delete target.emit; });
+  }
+  // https servers are not a kind of http server in Node, so each needs its own.
+  patch(http.Server.prototype);
+  patch(https.Server.prototype);
+  // The ones that are already running, whatever they're made of.
+  for (const server of process._getActiveHandles?.() ?? []) {
+    if (!(server instanceof net.Server) || server.listenerCount('request') === 0) continue;
+    if (!patched.has(server.emit)) patch(server);
+    take(server);
+  }
+  return { servers, stop() { for (const back of undo.reverse()) back(); } };
+}
+
+/** Asks a server for /yaml-rooms/status, the way a visitor would. */
+const works = (server) => new Promise((resolve) => {
+  const at = server.address();
+  if (!at?.port) { resolve(false); return; }
+  const secure = !(server instanceof http.Server);
+  // It only ever calls this same process, so its certificate doesn't have to match.
+  const req = (secure ? https : http).get({ host: at.family === 'IPv6' && at.address !== '::' ? at.address : '127.0.0.1', port: at.port, path: `${PREFIX}/status`, timeout: 5000, ...(secure ? { rejectUnauthorized: false } : {}) }, (res) => {
+    let text = '';
+    res.setEncoding('utf8').on('data', (chunk) => { text += chunk; }).on('end', () => resolve(text.startsWith('{"ok":true')));
+  });
+  req.on('timeout', () => req.destroy()).on('error', () => resolve(false));
+});
+
+/** Says in the console whether the rooms can really be reached, so nobody has to guess. */
+async function report(servers) {
+  const good = [], bad = [];
+  for (const server of servers) (await works(server) ? good : bad).push(`port ${server.address()?.port ?? '?'} (${server instanceof http.Server ? 'http' : 'https'})`);
+  if (good.length) console.log(`[yaml-rooms] checked: working on ${good.join(', ')}`);
+  if (bad.length) console.warn(`[yaml-rooms] checked: NOT answering on ${bad.join(', ')}`);
+  if (servers.size) return;
+  const others = (process._getActiveHandles?.() ?? []).map((h) => h.spawnargs).filter(Boolean).map((a) => path.basename(a.find((x, i) => i && /\.[cm]?js$/.test(x)) ?? a[0]));
+  console.warn(`[yaml-rooms] checked: NO web server found inside the bot, so rooms can't be reached.${others.length ? ` Other programs the bot started: ${others.join(', ')}` : ''}`);
 }
 
 export const name = 'yaml-rooms';
@@ -94,8 +140,8 @@ export const intents = [];
 export const commands = [];
 export async function init(ctx) {
   const handler = createHandler({ dir: path.join(ctx.dataDir, 'rooms') });
-  hook(handler);
-  const stop = () => handler.close();
-  process.once('exit', stop);
-  console.log(`[yaml-rooms] ready at ${PREFIX} on the bot's web server`);
+  const { servers } = hook(handler);
+  process.once('exit', () => handler.close());
+  console.log('[yaml-rooms] loaded, checking in 20 seconds that it can be reached');
+  setTimeout(() => { report(servers).catch((error) => console.warn('[yaml-rooms] check failed:', error.message)); }, 20000).unref();
 }

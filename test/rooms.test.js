@@ -1,6 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +11,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 const require = createRequire(import.meta.url);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rooms-'));
-let server, port, sheet;
+let server, port, sheet, early = {};
 
 // A stand-in for the bot: its own pages, its own WebSocket, and the module loaded the way moduleLoader does it.
 before(async () => {
@@ -19,11 +21,17 @@ before(async () => {
   server = http.createServer((req, res) => res.end(`bot ${req.url}`));
   const own = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => own.handleUpgrade(req, socket, head, (ws) => ws.send(`bot socket ${req.url}`)));
+  // Two more that are already running when the module loads, like a bot whose web module comes first in modules.json.
+  const pages = (req, res) => res.end(`bot ${req.url}`);
+  early.http = http.createServer(pages);
+  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '2', '-subj', '/CN=localhost'], { env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+  if (made.status === 0) early.https = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, pages);
+  for (const s of Object.values(early)) await new Promise((r) => s.listen(0, r));
   await mod.init({ dataDir: dir });
   await new Promise((r) => server.listen(0, r));
   port = server.address().port;
 });
-after(() => { server.close(); setTimeout(() => process.exit(), 100).unref(); });
+after(() => { server.close(); for (const s of Object.values(early)) s.close(); setTimeout(() => process.exit(), 100).unref(); });
 
 const url = () => `ws://127.0.0.1:${port}/yaml-rooms`;
 function person(hello, origin) {
@@ -132,4 +140,17 @@ test('other websites are turned away', async () => {
   const good = new WebSocket(url(), { origin: 'https://yaml.armeniabot.com' });
   await new Promise((r) => good.once('open', r));
   good.close();
+});
+
+test('works on servers that were already running, http and https, and leaves their own pages alone', async (t) => {
+  if (!early.https) t.diagnostic('no openssl here, so https was not checked');
+  for (const [kind, s] of Object.entries(early)) {
+    const at = s.address().port, lib = kind === 'https' ? https : http;
+    const get = (path) => new Promise((ok, no) => { lib.get({ host: '127.0.0.1', port: at, path, rejectUnauthorized: false }, (res) => { let b = ''; res.on('data', (c) => { b += c; }).on('end', () => ok(b)); }).on('error', no); });
+    assert.equal(JSON.parse(await get('/yaml-rooms/status')).ok, true, kind);
+    assert.equal(await get('/home'), 'bot /home', kind);
+    const ws = new WebSocket(`${kind === 'https' ? 'wss' : 'ws'}://127.0.0.1:${at}/yaml-rooms`, { rejectUnauthorized: false });
+    await new Promise((ok, no) => { ws.on('open', ok).on('error', no); });
+    ws.close();
+  }
 });
