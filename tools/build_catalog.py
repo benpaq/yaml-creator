@@ -25,6 +25,8 @@ import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 
+from shared import shared_files
+
 SHEET = "https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/export?format=zip"
 INDEX = "https://raw.githubusercontent.com/silasary/apworlds/main/index.json"
 SHEET_PAGE = "https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw/htmlview/sheet?headers=true&gid=58422002"
@@ -221,12 +223,56 @@ def read_index(data: dict) -> dict[str, dict]:
     return {wid: w for wid, w in worlds.items() if w["releases"]}
 
 
+def add_shared(folder: str, address: str, games: list[dict], manifest: dict, out: Path) -> list[str]:
+    """Puts the files the owner picked for everyone on the list. Returns what's wrong with the ones that can't be."""
+    worlds, problems = {}, []
+    for file in shared_files(folder):
+        known = manifest.get(file["sha256"], {})
+        if file["package"] is None:
+            problems.append(f"{file['name']}: it isn't an .apworld with one game folder inside.")
+        elif not known.get("opt"):
+            problems.append(f"{file['name']}: {known.get('error') or 'it has not been read yet.'}")
+        else:
+            named = re.search(r"\d+(?:\.\d+)+[\w.+-]*", file["path"].stem)
+            release = {"v": known.get("wv") or (named[0][:40] if named else "Shared"), "url": f"{address}/{urllib.request.quote(file['name'])}", "size": file["size"],
+                       "sha256": file["sha256"], "date": "", "ap": None, "pre": False, "file": f"{file['package']}.apworld",
+                       **{k: known[k] for k in ("opt", "names", "game", "wv") if known.get(k)}}
+            worlds.setdefault((known["game"], file["package"]), []).append(release)
+    new = []
+    for (game, package), releases in worlds.items():
+        releases.sort(key=lambda r: version_key(r["v"]), reverse=True)
+        for n, release in enumerate(releases):  # versions are picked by name, so no two can be called the same
+            if same := sum(r["v"] == release["v"] for r in releases[:n]):
+                release["label"] = f"{release['v']} ({same + 1})"
+        for release in releases:
+            release["v"] = release.pop("label", release["v"])
+        wid = f"shared.{package}"
+        links = {"l": [[r["v"] if len(releases) > 1 else "The shared file", r["url"]] for r in releases]}
+        same = [g for g in games if norm(game) in (norm(g["n"]), norm(g.get("game", "")), norm(g.get("core", {}).get("game", "")))]
+        by_hand = next((g for g in same if "id" not in g and "core" not in g), None)
+        if by_hand is not None:  # on the sheet, but only with a link to fetch it yourself: now it has its file
+            entry = by_hand
+            entry["l"] = links["l"] + entry.get("l", [])
+        else:
+            taken = {g["n"] for g in [*games, *new]}
+            title = next(t for t in (game, f"{game} (shared)", f"{game} (shared, {package})") if t not in taken and (t != game or not same))
+            entry = {"n": title, "s": "Shared", "p": "", **links}
+            new.append(entry)
+        entry |= {"id": wid, "game": game, "v": [r["v"] for r in releases], "best": 0, "sh": 1}
+        (out / "versions" / f"{wid}.json").write_text(json.dumps(releases, separators=(",", ":")), "utf-8")
+    games[:0] = new  # first, so that the sheet's own entry wins when a YAML only gives a name
+    return problems
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", required=True)
     p.add_argument("--sheet-html")
     p.add_argument("--index")
     p.add_argument("--options", help="folder written by extract_all.py (manifest.json, core.json)")
+    p.add_argument("--shared", help="folder of .apworld files picked for everyone")
+    p.add_argument("--shared-url", default="https://github.com/benpaq/yaml-creator/raw/main/shared", help="where that folder can be downloaded from")
+    p.add_argument("--problems", help="write what's wrong with shared files here")
     a = p.parse_args()
     out = Path(a.out)
 
@@ -285,6 +331,11 @@ def main() -> None:
         elif row["pr"] != "Core":
             no_version.append(row["name"])
         games.append(entry)
+    problems = add_shared(a.shared, a.shared_url, games, manifest, out) if a.shared else []
+    for problem in problems:
+        print(f"::warning title=A shared .apworld was left out::{' '.join(problem.split())}")
+    if a.problems:
+        Path(a.problems).write_text("\n".join(problems), "utf-8")
     (out / "catalog.json").write_text(json.dumps({
         "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "ap": core["ap"], "games": games},
         ensure_ascii=False, separators=(",", ":")), "utf-8")

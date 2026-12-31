@@ -4,7 +4,7 @@ name: Build and publish the Windows app
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "server/**", ".github/workflows/site.yml"]
+    paths-ignore: ["**.md", "server/**", "shared/**", ".github/workflows/site.yml"]
   workflow_dispatch:
 permissions:
   contents: write

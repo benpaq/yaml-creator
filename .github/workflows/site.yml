@@ -1,6 +1,6 @@
 # Builds the website and its game data, and puts both on GitHub Pages.
 #   every night      read new .apworld releases, then publish
-#   every push       publish the site with the data it already has
+#   every push       publish the site with the data it already has, after reading any new file in shared/
 #                    (the very first one has none yet, so it reads for up to an hour, newest releases first)
 # Turn it on once: repo Settings > Pages > Source: GitHub Actions.
 name: Update games and publish the site
@@ -9,7 +9,7 @@ on:
     - cron: "17 8 * * *"
   push:
     branches: [main]
-    paths: ["site/**", "tools/**", "package*.json", ".github/workflows/site.yml"]
+    paths: ["site/**", "shared/**", "tools/**", "package*.json", ".github/workflows/site.yml"]
   workflow_dispatch:
     inputs:
       minutes:
@@ -38,18 +38,19 @@ jobs:
         id: plan
         run: |
           if git fetch -q --depth 1 origin data 2>/dev/null; then mkdir -p store && git archive FETCH_HEAD | tar -x -C store; fi
-          if [ "${{ github.event_name }}" != "push" ] || [ ! -f store/manifest.json ]; then echo "fresh=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "${{ github.event_name }}" != "push" ] || [ ! -f store/manifest.json ]; then echo "fresh=true" >> "$GITHUB_OUTPUT"
+          elif [ "$(python3 tools/shared.py shared store/manifest.json)" != "0" ]; then echo "shared=true" >> "$GITHUB_OUTPUT"; fi
       - name: Find the newest Archipelago
         id: ap
         run: |
           tag=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ArchipelagoMW/Archipelago/releases/latest)")
           [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected version: $tag"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - if: steps.plan.outputs.fresh
+      - if: steps.plan.outputs.fresh || steps.plan.outputs.shared
         uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - name: Set up Archipelago
-        if: steps.plan.outputs.fresh
+        if: steps.plan.outputs.fresh || steps.plan.outputs.shared
         run: |
           git clone -q --depth 1 --branch "${{ steps.ap.outputs.tag }}" https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/ap"
           grep -viE '^\s*(kivy|cython|cymem|pymem)' "$RUNNER_TEMP/ap/requirements.txt" > "$RUNNER_TEMP/req.txt"
@@ -58,7 +59,10 @@ jobs:
           python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out store/ap-core.zip
       - name: Read new .apworlds
         if: steps.plan.outputs.fresh
-        run: python tools/extract_all.py --ap "$RUNNER_TEMP/ap" --data store --minutes "${{ inputs.minutes || (github.event_name == 'push' && 60) || 240 }}" --jobs 4
+        run: python tools/extract_all.py --ap "$RUNNER_TEMP/ap" --data store --shared shared --minutes "${{ inputs.minutes || (github.event_name == 'push' && 60) || 240 }}" --jobs 4
+      - name: Read the shared .apworlds
+        if: steps.plan.outputs.shared
+        run: python tools/extract_all.py --ap "$RUNNER_TEMP/ap" --data store --shared shared --only-shared --jobs 1
       - name: Hand over the options
         run: mkdir -p out && for f in options names manifest.json core.json; do cp -r "store/$f" out/; done
       - uses: actions/upload-artifact@v4
@@ -89,7 +93,7 @@ jobs:
           git clone -q --depth 1 --branch "${{ needs.read.outputs.ap }}" https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/ap"
           pip install -q PyYAML jinja2 markupsafe schema typing_extensions colorama platformdirs pathspec "setuptools<81"
           python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out data/ap-core.zip
-          if ! python tools/build_catalog.py --out data; then
+          if ! python tools/build_catalog.py --out data --shared shared --shared-url "https://github.com/${{ github.repository }}/raw/${{ github.sha }}/shared" --problems "$RUNNER_TEMP/problems.txt"; then
             echo "::warning::The sheet or the version index couldn't be read, so yesterday's game list stays up."
             git fetch -q --depth 1 origin data
             git archive FETCH_HEAD catalog.json versions | tar -x -C data
@@ -119,3 +123,8 @@ jobs:
         with: { path: dist/site }
       - id: deploy
         uses: actions/deploy-pages@v4
+      # The site is up by now. This only turns the run red, so that GitHub tells you about a file that couldn't be shared.
+      - name: Check the shared files all made it
+        if: github.event_name == 'push'
+        run: |
+          if [ -s "$RUNNER_TEMP/problems.txt" ]; then echo "These files in shared/ were left out:"; cat "$RUNNER_TEMP/problems.txt"; exit 1; fi

@@ -3,7 +3,7 @@ import { html, useState, useEffect, useRef, memo } from './lib.js';
 import { state, set, change, setOption, pickVersion, valueLabel, mayEdit, takeFiles, replaceApworld, room, useCustom, customList, undo, select } from './store.js';
 import { playerList } from './doc.js';
 import { PlayerCover, GameLinks, ByHand } from './cover.js';
-import { defsFor, namesFor, findGame, entryOf, retryDefs, newerThan } from './catalog.js';
+import { defsFor, namesFor, findGame, entryOf, sourcesOf, retryDefs, newerThan } from './catalog.js';
 import { isWeighted, isRandom, same, checkOptions, writeYaml } from './yamlio.js';
 import { openLink } from './host.js';
 import { stringify, parse } from 'yaml';
@@ -198,14 +198,14 @@ function VersionPicker({ player, disabled }) {
   const file = useRef();
   const list = [];
   if (entry?.core?.game === player.game) list.push(['core', `Built in${entry.core.version ? ` (${entry.core.version})` : ''}`]);
-  if (entry?.id) entry.v.forEach((v, i) => list.push([v, i === (entry.best ?? 0) ? `${v} (newest)` : v]));
+  for (const g of sourcesOf(player)) g.v.forEach((v, i) => list.push([`${g.id}|${v}`, g.sh ? (v.startsWith('Shared') ? v : `${v} (shared)`) : i === (g.best ?? 0) ? `${v} (newest)` : v]));
   const custom = customList().find((c) => c.game === player.game);
-  const now = src.type === 'core' ? 'core' : src.type === 'index' ? src.v : src.type === 'custom' ? '*custom' : '';
+  const now = src.type === 'core' ? 'core' : src.type === 'index' ? `${src.id}|${src.v}` : src.type === 'custom' ? '*custom' : '';
   if (src.type === 'custom' || custom) list.push(['*custom', `${(src.type === 'custom' ? src.version : custom.version) || 'Your file'} (your file)`]);
-  if (now && !list.some((x) => x[0] === now)) list.push([now, now]);
+  if (now && !list.some((x) => x[0] === now)) list.push([now, src.v ?? now]);
   return html`<label class="field">.apworld version<select value=${now} disabled=${disabled} onChange=${(e) => {
     const v = e.target.value;
-    if (v === '*file') { e.target.value = now; file.current.click(); } else if (v === '*custom') useCustom(custom, player.id); else if (v) pickVersion(player.id, v);
+    if (v === '*file') { e.target.value = now; file.current.click(); } else if (v === '*custom') useCustom(custom, player.id); else if (v === 'core') pickVersion(player.id, v); else if (v) pickVersion(player.id, v.slice(v.indexOf('|') + 1), v.slice(0, v.indexOf('|')));
   }}>${!now && html`<option value="">Pick a version</option>`}${list.map(([v, l]) => html`<option value=${v}>${l}</option>`)}<option value="*file">Use my own .apworld…</option></select>
     <input ref=${file} type="file" accept=".apworld" class="vh" tabindex="-1" aria-hidden="true" onChange=${(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) replaceApworld(f, player.id); }} /></label>`;
 }

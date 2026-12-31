@@ -205,6 +205,7 @@ def fetch(release: dict, folder: str, local: dict[str, Path]) -> str:
 
 def main() -> None:
     from build_catalog import INDEX, KEEP, get, read_index
+    from shared import shared_files, unread
     p = argparse.ArgumentParser()
     p.add_argument("--ap", required=True)
     p.add_argument("--data", required=True)
@@ -212,18 +213,25 @@ def main() -> None:
     p.add_argument("--minutes", type=float, default=240)
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--local", help="use .apworld files from this folder instead of downloading")
+    p.add_argument("--shared", help="folder of .apworld files picked for everyone, read before anything else")
+    p.add_argument("--only-shared", action="store_true", help="read those and stop")
     a = p.parse_args()
     started, store = time.time(), Store(Path(a.data).resolve())
     ap = read_core(Path(a.ap).resolve(), store)
 
     core = Path(tempfile.mkdtemp(prefix="apcore_"))
     zipfile.ZipFile(store.folder / "ap-core.zip").extractall(core)
-    worlds = read_index(json.loads(Path(a.index).read_bytes() if a.index else get(INDEX)))
+    worlds = {} if a.only_shared else read_index(json.loads(Path(a.index).read_bytes() if a.index else get(INDEX)))
     local = {}
     if a.local:
         local = {hashlib.sha256(f.read_bytes()).hexdigest(): f for f in Path(a.local).glob("*.apworld")}
 
     todo, seen = [], set()
+    for file in unread(shared_files(a.shared), store.manifest) if a.shared else []:
+        local[file["sha256"]] = file["path"]
+        if file["sha256"] not in seen:
+            seen.add(file["sha256"])
+            todo.append({"sha256": file["sha256"], "url": f"shared/{file['name']}"})
     for rank in range(KEEP):  # everybody's newest release first, then everybody's second newest...
         for world in worlds.values():
             if rank < len(world["releases"]):

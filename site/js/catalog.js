@@ -36,6 +36,8 @@ export async function loadCatalog() {
 /** The sheet's entry for a player's game, also for games that were added by their sheet name. */
 export const entryOf = (player) => (player.src?.type === 'index' && catalog.games.find((g) => g.id === player.src.id)) || findGame(player.game) || (player.src?.n && findGame(player.src.n)) || null;
 export const findGame = (name) => catalog.byName.get(clean(name));
+/** Every entry a player's versions can come from: the one it uses now, the sheet's, and what's shared with everyone. */
+export const sourcesOf = (player) => [...new Set([findGame(player.game), entryOf(player), ...catalog.games.filter((g) => g.sh && g.game === player.game)])].filter((g) => g?.id);
 
 const lists = new Map();
 export function versionsOf(id) {

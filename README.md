@@ -25,6 +25,10 @@ Covers come from [IGDB](https://www.igdb.com), which needs a free key: make an a
 
 A game from the sheet that gets matched to the wrong .apworld, or to none, can be fixed by hand in `tools/aliases.json`. The same file fixes a wrong cover.
 
+## Sharing an .apworld with everyone
+
+Upload it to [`shared/`](shared). Everything about that is in [shared/README.md](shared/README.md). Only people who can write to this repository can do it.
+
 ## Working on it
 
 ```

@@ -12,7 +12,7 @@ const TONE = { Stable: 'good', Unstable: 'warn', 'Broken on Main': 'bad' };
 const norm = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
 const initials = (s) => s.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => (/^\d+$/.test(w) ? w : w[0])).join('').toLowerCase();
 
-const versionsFor = (g) => [...(g.core ? [['core', `Built in${g.core.version ? ` (${g.core.version})` : ''}`]] : []), ...(g.v ?? []).map((v, i) => [v, i === (g.best ?? 0) ? `${v} (newest)` : v])];
+const versionsFor = (g) => [...(g.core ? [['core', `Built in${g.core.version ? ` (${g.core.version})` : ''}`]] : []), ...(g.v ?? []).map((v, i) => [v, i === (g.best ?? 0) && !(g.sh && g.v.length === 1) ? `${v} (newest)` : v])];
 const pickedFor = (g) => state.games.ver[g.n] ?? (g.core ? 'core' : g.v?.[g.best ?? 0]);
 const timesAdded = (g) => playerList(state.doc).filter((p) => entryOf(p) === g).length;
 
@@ -68,10 +68,11 @@ export function Games() {
   const shown = pool.filter((g) => (!s.s.length || s.s.includes(g.s)) && (!s.p.length || s.p.includes(g.p)));
   const flip = (k, v) => setGames({ [k]: s[k].includes(v) ? s[k].filter((x) => x !== v) : [...s[k], v], lim: {} });
   const buckets = new Map();
+  // What the owner of this site picked for everyone comes first, whatever the list is grouped by.
   const orderS = (x) => (STABILITY.indexOf(x) + 9) % 9, orderP = (x) => PR.indexOf(x);
   for (const g of shown) {
-    const key = s.by === 0 ? `${orderS(g.s)}` : s.by === 1 ? `${orderP(g.p)}` : `${orderS(g.s)}${orderP(g.p)}`;
-    if (!buckets.has(key)) buckets.set(key, { key, t: s.by === 0 ? g.s : s.by === 1 ? prName(g.p) : `${g.s}, ${g.p || 'none listed'}`, rows: [] });
+    const key = g.sh ? '' : s.by === 0 ? `${orderS(g.s)}` : s.by === 1 ? `${orderP(g.p)}` : `${orderS(g.s)}${orderP(g.p)}`;
+    if (!buckets.has(key)) buckets.set(key, { key, t: g.sh ? 'Shared with everyone' : s.by === 0 ? g.s : s.by === 1 ? prName(g.p) : `${g.s}, ${g.p || 'none listed'}`, rows: [] });
     buckets.get(key).rows.push(g);
   }
   const sections = [...buckets.values()].sort((a, b) => (a.key < b.key ? -1 : 1));

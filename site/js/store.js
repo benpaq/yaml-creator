@@ -1,7 +1,7 @@
 // Everything the page knows, and the only place that changes it.
 import { newDoc, validOp, apply, inverse, playerList, newId, allDone } from './doc.js';
 import { Room } from './room.js';
-import { catalog, defsFor, findGame, firstSource, sourceLabel, waitForDefs, versionsOf, onDefs, addCustom } from './catalog.js';
+import { catalog, defsFor, findGame, entryOf, firstSource, sourceLabel, waitForDefs, versionsOf, onDefs, addCustom } from './catalog.js';
 import { openYaml, readOptions, isWeighted, same, findOption } from './yamlio.js';
 
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(`yaml-creator:${key}`)) ?? fallback; } catch { return fallback; } };
@@ -191,9 +191,8 @@ function renameGame(p, game) {
   if (!old || old.game === game) return;
   change([{ t: 'del', p }, { t: 'add', p, d: { ...old, game } }], { undo: false, quiet: true });
 }
-export async function pickVersion(p, value) {
-  const player = state.doc.players[p], entry = findGame(player.game);
-  change([{ t: 'set', p, k: 'src', v: value === 'core' ? { type: 'core' } : { type: 'index', id: entry.id, v: value } }]);
+export async function pickVersion(p, value, id = entryOf(state.doc.players[p])?.id) {
+  change([{ t: 'set', p, k: 'src', v: value === 'core' ? { type: 'core' } : { type: 'index', id, v: value } }]);
   // Options that this version doesn't have stay in the file, and the page points them out.
   waitForDefs(state.doc.players[p], state.doc);
 }

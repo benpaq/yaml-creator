@@ -32,9 +32,9 @@ async function neededFiles(players) {
     if (p.src?.type === 'index') {
       const release = (await versionsOf(p.src.id)).find((r) => r.v === p.src.v);
       if (!release) continue;
-      const base = decodeURIComponent(release.url.split('/').pop()), file = base.replace(/\.apworld$/i, '').toLowerCase() === p.src.id.toLowerCase() ? base : `${p.src.id}.apworld`;
+      const base = decodeURIComponent(release.url.split('/').pop()), file = release.file ?? (base.replace(/\.apworld$/i, '').toLowerCase() === p.src.id.toLowerCase() ? base : `${p.src.id}.apworld`);
       const other = files.get(file.toLowerCase());
-      if (other && other.v !== p.src.v) other.clash = p.game; else if (!other) files.set(file.toLowerCase(), { file, id: p.src.id, v: p.src.v, release, game: p.game });
+      if (other && other.release?.sha256 !== release.sha256) other.clash = p.game; else if (!other) files.set(file.toLowerCase(), { file, id: p.src.id, v: p.src.v, release, game: p.game });
     } else if (p.src?.type === 'page') files.set(`page:${p.game}`, { file: `${p.game}'s .apworld`, game: p.game, links: entryOf(p)?.l ?? [] });
     else if (p.src?.type === 'custom') files.set(p.src.file.toLowerCase(), { file: p.src.file, custom: p.src.h, game: p.game, by: p.byName });
   }
@@ -60,7 +60,7 @@ export function Export() {
   const bad = rows.filter((r) => r[1].tone === 'bad').length, shown = players.find((p) => p.id === state.sel) ?? players[0];
   if (!players.length) return html`<main class="pane blank"><h1>Nothing to export yet</h1><p>Add a game first.</p><button class="main" onClick=${() => set({ view: 'games' })}>Pick a game</button></main>`;
   const extra = players.filter((p) => ['index', 'custom'].includes(p.src?.type));
-  const tree = `Players/\n${(state.oneFile && players.length > 1 ? [safe(state.doc.name)] : players.map((p) => safe(p.name))).map((n) => `  ${n}.yaml`).join('\n')}${state.withFiles && extra.length ? `\ncustom_worlds/\n${[...new Set(extra.map((p) => (p.src.type === 'custom' ? p.src.file : `${p.src.id}.apworld`)))].map((f) => `  ${f}`).join('\n')}` : ''}`;
+  const tree = `Players/\n${(state.oneFile && players.length > 1 ? [safe(state.doc.name)] : players.map((p) => safe(p.name))).map((n) => `  ${n}.yaml`).join('\n')}${state.withFiles && extra.length ? `\ncustom_worlds/\n${[...new Set(extra.map((p) => (p.src.type === 'custom' ? p.src.file : `${p.src.id.replace(/^shared\./, '')}.apworld`)))].map((f) => `  ${f}`).join('\n')}` : ''}`;
 
   async function run(kind) {
     setDone(null); setMissing([]);
