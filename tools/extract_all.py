@@ -33,6 +33,8 @@ HERE = Path(__file__).resolve().parent
 READER = HERE.parent / "site" / "reader"
 sys.path.insert(0, str(HERE))
 LIMIT_SECONDS, LIMIT_BYTES, MAX_FILE = 90, 4 << 30, 80 << 20
+PER_PROCESS = 100  # worlds one process reads before a new one takes over, since memory it used never comes back
+TRY = 2  # raise this to have every remembered failure looked at again
 
 WORKER = r"""
 import json, os, resource, sys
@@ -80,7 +82,7 @@ class Reader:
     """A process that reads one .apworld after another. Replaced when one hangs or crashes it."""
 
     def __init__(self, core: Path):
-        self.core, self.process = core, None
+        self.core, self.process, self.used = core, None, 0
 
     def start(self):
         self.stop()
@@ -92,6 +94,7 @@ class Reader:
         threading.Thread(target=self._pump, args=(self.process, self.lines), daemon=True).start()
         if self.lines.get(timeout=LIMIT_SECONDS) != "ready":
             raise RuntimeError("The reader didn't start")
+        self.used = 0
 
     @staticmethod
     def _pump(process, lines):
@@ -104,11 +107,24 @@ class Reader:
             self.process.kill()
             self.process.wait()
             shutil.rmtree(self.custom, ignore_errors=True)
-            self.process = None
+            self.process, self.used = None, 0
 
     def read(self, path: str) -> dict:
+        """Worlds share a process, so one can fail because of another before it. A failure only counts in a fresh one."""
+        if self.used >= PER_PROCESS:
+            self.stop()
+        result = self.read_once(path)
+        if not result["games"] and self.used != 1:
+            self.stop()
+            result = self.read_once(path)
+        return result
+
+    def read_once(self, path: str) -> dict:
         if self.process is None or self.process.poll() is not None:
             self.start()
+        self.used += 1
+        shutil.copy(path, path + ".copy")  # reading a file moves it
+        path += ".copy"
         try:
             self.process.stdin.write(path + "\n")
             self.process.stdin.flush()
@@ -215,7 +231,7 @@ def main() -> None:
                 sha, known = release["sha256"], store.manifest.get(release["sha256"] or "")
                 if not sha or sha in seen or (a.local and sha not in local):
                     continue
-                if known and ("opt" in known or known.get("ap") == ap):
+                if known and ("opt" in known or (known.get("ap") == ap and known.get("try") == TRY)):
                     continue
                 seen.add(sha)
                 todo.append(release)
@@ -252,7 +268,7 @@ def main() -> None:
                 count["ok"] += 1
             else:
                 reason = "; ".join(str(v) for v in result["errors"].values())[:300] or "There's no game inside"
-                store.manifest[release["sha256"]] = {"error": reason, "ap": ap}
+                store.manifest[release["sha256"]] = {"error": reason, "ap": ap, "try": TRY}
                 count["failed"] += 1
             if (count["ok"] + count["failed"]) % 200 == 0:
                 store.save()

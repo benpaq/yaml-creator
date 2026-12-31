@@ -30,6 +30,8 @@ def entry(value):
     for key, limit in (("game", 200), ("wv", 40), ("version", 40), ("error", 300), ("ap", 20)):
         if isinstance(value.get(key), str):
             good[key] = value[key][:limit]
+    if type(value.get("try")) is int and 0 <= value["try"] < 1000:
+        good["try"] = value["try"]
     if value.get("opt") in kept["options"] and value.get("names") in kept["names"]:
         good |= {"opt": value["opt"], "names": value["names"]}
     return good if "opt" in good or "error" in good else None
