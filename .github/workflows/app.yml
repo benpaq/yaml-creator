@@ -68,7 +68,19 @@ jobs:
           $p = Start-Process .\YamlCreatorSetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Installer failed with exit code $($p.ExitCode)" }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\YamlCreator'; $exe = Join-Path $dir 'YamlCreator.exe'
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+          function Shoot($name) {
+            New-Item -ItemType Directory -Force ci | Out-Null
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path (Get-Location) "ci\$name.png"))
+          }
+          # Lets this test look inside the window. GitHub's machines run everything as administrator, and then WebView2 only
+          # listens to this machine-wide setting (WebView2Feedback #5640). It's set on the build machine, never by the app.
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'YamlCreator.exe' -Value '--remote-debugging-port=9333 --remote-allow-origins=*'
           $app = Start-Process $exe -PassThru
           $page = $null
           for ($i = 0; $i -lt 40 -and -not $page; $i++) {
@@ -76,15 +88,14 @@ jobs:
             if ($app.HasExited) { throw "It closed right after starting (exit code $($app.ExitCode))" }
             try { $page = (Invoke-RestMethod http://127.0.0.1:9333/json -TimeoutSec 2) | Where-Object { $_.url -like 'https://app.yaml-creator.example/*' } } catch { }
           }
-          if (-not $page) { throw 'The page never opened' }
+          if (-not $page) {
+            Shoot 'screenshot'
+            Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ForEach-Object { $_.CommandLine } | Select-Object -First 2
+            throw 'The page never opened'
+          }
           "Opened: $($page.title)"
           Start-Sleep -Seconds 8
-          New-Item -ItemType Directory -Force ci | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save((Join-Path (Get-Location) 'ci\screenshot.png'))
+          Shoot 'screenshot'
           Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 3
           Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
@@ -118,13 +129,13 @@ jobs:
             if ($r) { break }; Start-Sleep -Seconds 2
           }
           function Shoot($name) {
+            New-Item -ItemType Directory -Force ci | Out-Null
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save((Join-Path (Get-Location) "ci\$name.png"))
           }
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
           Start-Process $exe
           node test/app/update-check.mjs ask ${{ github.run_number }}
           if ($LASTEXITCODE -ne 0) { Shoot 'update-popup'; exit 1 }
