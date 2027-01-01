@@ -15,6 +15,7 @@ Fan-made. Not made or approved by the Archipelago team.
 |---|---|
 | `site/` | The page. `js/doc.js` is the multiworld and every change to it, shared with the rooms server. `js/yamlio.js` reads and writes YAML. |
 | `site/reader/` | Loads an .apworld with Archipelago's real code and lists its options. Runs in the browser with Pyodide, which keeps it away from the computer's files. |
+| `site/js/generate-worker.js`, `site/reader/generator.py` | The Generate button: runs Archipelago's own generator in the browser. Needs `data/worlds/` from `tools/build_worlds.py`. |
 | `server/` | Live rooms, as a module for armeniabot. Built to `dist/bot-module`. |
 | `app/` | The Windows window around the page (C#, WebView2) and its installer. |
 | `tools/` | Builds the site and the game data. |

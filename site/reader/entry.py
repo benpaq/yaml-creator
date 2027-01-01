@@ -28,7 +28,7 @@ CUSTOM_DIR = os.environ.get("AP_CUSTOM", f"{AP_DIR}/custom_worlds")
 STUBBED = {
     "kivy", "kivymd", "kvui", "websockets", "bsdiff4", "cx_Freeze", "tkinter", "jellyfish", "Pymem", "pymem",
     "PyMemoryEditor", "dolphin_memory_engine", "pyshortcuts", "psutil", "win32api", "win32con", "win32gui", "winreg",
-    "pywintypes", "requests", "aiohttp", "nest_asyncio", "portpicker", "pyautogui", "pygame", "certifi", "_ssl",
+    "pywintypes", "requests", "aiohttp", "nest_asyncio", "portpicker", "pyautogui", "pygame", "certifi", "_ssl", "ssl",
     "cryptography", "Crypto", "PIL", "numpy", "pynput", "keyboard", "watchdog", "win32process", "win32clipboard",
     "pyperclip", "factorio_rcon", "maseya", "tracker", "httpx", "pythonosc", "zeroconf", "obsws_python",
 }

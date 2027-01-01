@@ -10,8 +10,8 @@ import importlib.util
 import zipfile
 from pathlib import Path
 
-FOLDERS = ["rule_builder", "worlds/generic", "worlds/_bizhawk", "worlds/_sc2common"]
-DEPENDENCIES = ["yaml", "jinja2", "markupsafe", "schema", "typing_extensions", "colorama", "platformdirs", "pathspec", "pkg_resources"]
+FOLDERS = ["rule_builder", "apmw", "worlds/generic", "worlds/_bizhawk", "worlds/_sc2common"]
+DEPENDENCIES = ["yaml", "jinja2", "markupsafe", "schema", "typing_extensions", "colorama", "platformdirs", "pathspec", "pkg_resources", "packaging", "attr", "attrs", "google.protobuf"]
 SKIP = {".pyc", ".pyd", ".so", ".c", ".pyx", ".png", ".jpg"}
 
 
@@ -23,8 +23,14 @@ def package_files(name):
     if origin.name != "__init__.py":
         return [(origin, f"site-packages/{origin.name}")]
     root = origin.parent
-    return [(f, f"site-packages/{name}/{f.relative_to(root).as_posix()}") for f in root.rglob("*")
+    return [(f, f"site-packages/{name.replace('.', '/')}/{f.relative_to(root).as_posix()}") for f in root.rglob("*")
             if f.is_file() and "__pycache__" not in f.parts and "tests" not in f.parts]
+
+
+def vendored():
+    """pkg_resources leans on a few small packages that setuptools carries along."""
+    root = Path(importlib.util.find_spec("setuptools").origin).parent / "_vendor"
+    return [(f, f"site-packages/{f.relative_to(root).as_posix()}") for d in ("jaraco", "more_itertools", "backports") for f in (root / d).rglob("*") if f.is_file() and "__pycache__" not in f.parts]
 
 
 def main():
@@ -39,6 +45,7 @@ def main():
              if f.is_file() and "__pycache__" not in f.parts and "test" not in f.parts and "docs" not in f.parts]
     for d in DEPENDENCIES:
         files += package_files(d)
+    files += vendored()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     # Sorted and with a fixed date, so the same Archipelago always gives the same bytes.

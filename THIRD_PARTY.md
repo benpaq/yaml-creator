@@ -27,6 +27,10 @@ The Archipelago logo © 2022 by Krista Corkos and Christopher Wilson is licensed
 | Jinja2, MarkupSafe, colorama | `data/ap-core.zip` | BSD-3-Clause |
 | typing_extensions | `data/ap-core.zip` | PSF-2.0 |
 | pathspec | `data/ap-core.zip`, unchanged | MPL-2.0 |
+| attrs | `data/ap-core.zip` | MIT |
+| packaging | `data/ap-core.zip` | Apache-2.0 or BSD-2-Clause |
+| protobuf | `data/ap-core.zip` | BSD-3-Clause |
+| The games that come with Archipelago | `data/worlds/` | MIT, or the license file inside each zip |
 | Figtree, Familjen Grotesk, JetBrains Mono | `fonts/` | SIL OFL 1.1 |
 | Microsoft WebView2 SDK | Windows app | Microsoft's license |
 

@@ -54,7 +54,7 @@ jobs:
         run: |
           git clone -q --depth 1 --branch "${{ steps.ap.outputs.tag }}" https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/ap"
           grep -viE '^\s*(kivy|cython|cymem|pymem)' "$RUNNER_TEMP/ap/requirements.txt" > "$RUNNER_TEMP/req.txt"
-          pip install -q -r "$RUNNER_TEMP/req.txt" requests "setuptools<81"
+          pip install -q -r "$RUNNER_TEMP/req.txt" requests packaging attrs protobuf "setuptools<81"
           for f in "$RUNNER_TEMP"/ap/worlds/*/requirements.txt; do pip install -q -r "$f" || echo "::warning::$f"; done
           python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out store/ap-core.zip
       - name: Read new .apworlds
@@ -91,8 +91,9 @@ jobs:
       - name: Build the game list
         run: |
           git clone -q --depth 1 --branch "${{ needs.read.outputs.ap }}" https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/ap"
-          pip install -q PyYAML jinja2 markupsafe schema typing_extensions colorama platformdirs pathspec "setuptools<81"
+          pip install -q PyYAML jinja2 markupsafe schema typing_extensions colorama platformdirs pathspec packaging attrs protobuf "setuptools<81"
           python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out data/ap-core.zip
+          python tools/build_worlds.py --ap "$RUNNER_TEMP/ap" --core data/core.json --out data/worlds
           if ! python tools/build_catalog.py --out data --shared shared --shared-url "https://github.com/${{ github.repository }}/raw/${{ github.sha }}/shared" --problems "$RUNNER_TEMP/problems.txt"; then
             echo "::warning::The sheet or the version index couldn't be read, so yesterday's game list stays up."
             git fetch -q --depth 1 origin data

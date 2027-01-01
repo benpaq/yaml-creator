@@ -2,11 +2,12 @@
 import { html, useState } from './lib.js';
 import { state, set, setPref, change, select, notice, pickVersion, nextName, mayEdit } from './store.js';
 import { playerList, allDone } from './doc.js';
-import { defsFor, waitForDefs, versionsOf, apworldBytes, sourceLabel, newerThan, findGame, entryOf } from './catalog.js';
+import { catalog, defsFor, waitForDefs, versionsOf, apworldBytes, sourceLabel, newerThan, findGame, entryOf } from './catalog.js';
 import { checkNames, checkOptions, writeYaml } from './yamlio.js';
 import { YamlView, yamlOf } from './options.js';
 import { host, saveFile, openLink } from './host.js';
 import { getFile } from './files.js';
+import { generate } from './generate.js';
 import { zipSync, strToU8 } from 'fflate';
 
 const safe = (name) => (name || 'Player').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'Player';
@@ -41,7 +42,7 @@ async function neededFiles(players) {
   return [...files.values()];
 }
 
-async function collect(players) {
+async function collect(players, ap = state.apVersion) {
   const yamls = [];
   const used = new Set();
   for (const p of players) {
@@ -49,12 +50,34 @@ async function collect(players) {
     let name = safe(p.name), n = 2;
     while (used.has(name.toLowerCase())) name = `${safe(p.name)} (${n++})`;
     used.add(name.toLowerCase());
-    yamls.push({ name: `${name}.yaml`, text: writeYaml(p, entry.defs, { ap: state.apVersion, version: entry.version ?? undefined }) });
+    yamls.push({ name: `${name}.yaml`, text: writeYaml(p, entry.defs, { ap, version: entry.version ?? undefined }) });
   }
   return state.oneFile && yamls.length > 1 ? [{ name: `${safe(state.doc.name)}.yaml`, text: yamls.map((y) => y.text).join('\n---\n') }] : yamls;
 }
 
+const WHAT_NOW = {
+  rom: 'Download the zip instead and generate with the Archipelago launcher, which asks for the ROM.',
+  native: 'Download the zip instead and generate with the Archipelago launcher.',
+  load: 'Download the zip instead and generate with the Archipelago launcher.',
+  memory: 'Close some tabs and try again, or download the zip and use the Archipelago launcher.',
+  fill: "Archipelago couldn't place every item. Trying again often works. If it doesn't, loosen some options.",
+};
+
+/** What came of it: the finished game, or what went wrong and what to do about it. */
+function Generated({ made, again }) {
+  if (made.error) {
+    const { kind, game, text, trace } = made.error;
+    return html`<div class="missing" role="alert"><p><b>${game ? `${game} can't be generated here` : "That didn't generate"}</b></p><p>${text}</p>${WHAT_NOW[kind] && html`<p>${WHAT_NOW[kind]}</p>`}
+      ${trace && !['rom', 'native'].includes(kind) && html`<button class="link" onClick=${() => navigator.clipboard.writeText(trace).then(() => notice('Copied.'), () => notice("Couldn't copy it.", 'bad'))}>Copy the full error</button>`}</div>`;
+  }
+  const patches = made.files.filter((f) => !/\.archipelago$|_Spoiler\.txt$/.test(f));
+  return html`<div class="missing made" role="status"><p><b>Your multiworld is ready</b></p><p>${made.name} was downloaded. To play, upload it at <a href="https://archipelago.gg/uploads" target="_blank" rel="noreferrer" onClick=${openLink}>archipelago.gg/uploads</a> and create a room.</p>
+    ${patches.length > 0 && html`<p>It also holds a file for ${patches.length === 1 ? 'one player' : `${patches.length} players`}. The room page offers it for built-in games. For the others, send it yourself from inside the zip: ${patches.slice(0, 4).join(', ')}${patches.length > 4 ? ' and more' : ''}.</p>`}
+    <p class="dim">It includes the spoiler log. Everyone still needs their own game and its mod or .apworld.</p><button class="link" onClick=${again}>Download it again</button></div>`;
+}
+
 export function Export() {
+  const [making, setMaking] = useState(null), [made, setMade] = useState(null), [route, setRoute] = useState(null);
   const [busy, setBusy] = useState(null), [done, setDone] = useState(null), [missing, setMissing] = useState([]), [clear, setClear] = useState(false), [early, setEarly] = useState(false);
   const players = playerList(state.doc), names = checkNames(players), rows = players.map((p) => [p, problemsOf(p, names)]);
   const bad = rows.filter((r) => r[1].tone === 'bad').length, shown = players.find((p) => p.id === state.sel) ?? players[0];
@@ -101,6 +124,31 @@ export function Export() {
     setBusy(null);
     return undefined;
   }
+  // Working out the shortest route takes longer than everything else together once there are many players.
+  const playthrough = route ?? players.length <= 5;
+  async function make() {
+    setMade(null); setDone(null); setMissing([]);
+    let job, stopped = false;
+    const step = (text) => { if (stopped) throw Object.assign(new Error('Stopped.'), { kind: 'stopped' }); setMaking({ text, stop: () => { stopped = true; if (job) job.stop(); else setMaking({ text: 'Stopping', stop() {} }); } }); };
+    try {
+      step('Getting everything together');
+      const files = await neededFiles(players), yamls = await collect(players, catalog.ap), ready = [];
+      const clash = files.find((f) => f.clash) ?? players.filter((p) => p.src?.type === 'core').map((p) => files.find((f) => f.game === p.game)).find(Boolean);
+      if (clash) throw Object.assign(new Error(`Two players use different versions of ${clash.game}. Archipelago can only load one, so pick the same version for both.`), { kind: 'clash' });
+      for (const f of files) {
+        step(`Getting ${f.game}`);
+        const bytes = f.links ? null : await (f.release ? apworldBytes(f.id, f.release) : getFile(`custom:${f.custom}`)).catch(() => null);
+        if (!bytes) throw Object.assign(new Error(f.links ? 'Its .apworld has to be downloaded by hand. Add the file on the Options page first.' : f.custom ? `Only ${f.by || 'whoever added it'} has this .apworld. Ask them to generate, or add the same file here.` : "Its .apworld couldn't be downloaded. Try again in a minute."), { kind: 'file', game: f.game });
+        ready.push({ file: f.file, bytes });
+      }
+      step('Starting');
+      job = generate({ yamls, files: ready, games: players.map((p) => p.game), playthrough }, step);
+      const result = await job.done;
+      saveFile(result.name, result.bytes);
+      setMade(result);
+    } catch (e) { if (e.kind !== 'stopped') setMade({ error: { kind: e.kind, game: e.game, text: e.message, trace: e.trace } }); }
+    setMaking(null);
+  }
   const ap = state.archipelago, together = state.room.state !== 'off', waiting = players.filter((p) => !p.done), held = together && !allDone(state.doc) && !early;
   const names1 = [...new Set(waiting.map((p) => p.byName || p.name))];
   return html`<main class="pane export"><div class="wide2"><div class="left"><h1>${bad ? `${bad} thing${bad > 1 ? 's' : ''} to fix` : 'Ready to export'}</h1>
@@ -116,6 +164,10 @@ export function Export() {
       <pre>${tree}</pre>
       ${held ? html`<div class="missing" role="status"><p><b>Waiting for ${names1.slice(0, 3).join(', ')}${names1.length > 3 ? ` and ${names1.length - 3} more` : ''}</b></p><p>Once every game is marked done, anyone here can download the zip.</p><button class="link" onClick=${() => setEarly(true)}>Download it now anyway</button></div>` : host ? html`${ap ? html`<button class="main" disabled=${!!busy} onClick=${() => run('folder')}>${busy ?? 'Save to my Archipelago folder'}</button>` : html`<button class="main" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Find my Archipelago folder</button>`}<button class="second" disabled=${!!busy} onClick=${() => run('zip')}>Save as a .zip</button>`
         : html`<button class="main" disabled=${!!busy} onClick=${() => run('zip')}>${busy ?? 'Download everything (.zip)'}</button>`}
+      ${!held && html`<div class="make"><h2>Skip the launcher</h2><p class="dim">Generates the multiworld right here with Archipelago ${catalog.ap}, ready to upload and play.</p>
+        <label class="check"><input type="checkbox" disabled=${!!making} checked=${playthrough} onChange=${(e) => setRoute(e.target.checked)} />Add a full playthrough to the spoiler log (slow with many players)</label>
+        ${making ? html`<p role="status"><span class="spin"></span>${making.text}…</p><button class="second" onClick=${making.stop}>Stop</button>` : html`<button class="second" disabled=${!!busy || bad > 0} onClick=${make}>Generate the multiworld</button>${bad > 0 && html`<p class="dim">Fix what's marked in red first.</p>`}`}
+        ${made && html`<${Generated} made=${made} again=${() => saveFile(made.name, made.bytes)} />`}</div>`}
       ${done && html`<p class="good" role="status">${done}${host && ap ? html` <button class="link" onClick=${() => host.call('openFolder')}>Open the folder</button>` : ''}</p>`}
       ${missing.length > 0 && html`<div class="missing">${missing.map((f) => html`<p>${f.release ? html`<a href=${f.release.url} target="_blank" rel="noreferrer" onClick=${openLink}>${f.file}</a>` : f.links ? html`${f.file}: ${f.links.length ? f.links.map(([l, u], i) => html`${i > 0 && ', '}<a href=${u} target="_blank" rel="noreferrer" onClick=${openLink}>${l}</a>`) : 'the sheet has no link for it'}` : html`${f.file}: ask ${f.by || 'whoever added it'} for this one`}</p>`)}<p class="dim">Put ${missing.length > 1 ? 'these' : 'this'} in Archipelago's custom_worlds folder.</p></div>`}
       <p class="dim">${host ? (ap ? html`Goes into ${ap.path}. Files it replaces are kept in a backup folder. <button class="link" onClick=${() => host.call('pickFolder').then((r) => r && set({ archipelago: r }), (e) => notice(e.message, 'bad'))}>Change</button>` : "Archipelago wasn't found in the usual place.") : 'Unzip it into your Archipelago folder. The Windows app does this step for you.'}</p>

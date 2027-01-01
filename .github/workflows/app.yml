@@ -29,7 +29,7 @@ jobs:
           npm test
           tag=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ArchipelagoMW/Archipelago/releases/latest)")
           git clone -q --depth 1 --branch "$tag" https://github.com/ArchipelagoMW/Archipelago.git "$RUNNER_TEMP/ap"
-          pip install -q PyYAML jinja2 markupsafe schema typing_extensions colorama platformdirs pathspec "setuptools<81"
+          pip install -q PyYAML jinja2 markupsafe schema typing_extensions colorama platformdirs pathspec packaging attrs protobuf "setuptools<81"
           python tools/build_ap_core.py --ap "$RUNNER_TEMP/ap" --out dist/site/data/ap-core.zip
       - name: Get WebView2
         shell: pwsh

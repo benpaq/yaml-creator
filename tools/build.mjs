@@ -15,7 +15,7 @@ fs.writeFileSync(at('dist/package.json'), '{ "type": "commonjs" }\n');  // the b
 
 if (fs.existsSync(at('site/js/app.js'))) {
   await build({
-    entryPoints: { app: at('site/js/app.js'), 'reader-worker': at('site/js/reader-worker.js') }, outdir: path.join(out, 'js'),
+    entryPoints: { app: at('site/js/app.js'), 'reader-worker': at('site/js/reader-worker.js'), 'generate-worker': at('site/js/generate-worker.js') }, outdir: path.join(out, 'js'),
     bundle: true, format: 'esm', minify: true, sourcemap: false, target: 'es2022', legalComments: 'linked',
     external: ['node:*'], define: { __BUILD__: JSON.stringify(version) },
   });
