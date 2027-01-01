@@ -73,10 +73,10 @@ export function Games() {
   const shown = pool.filter((g) => (!s.s.length || s.s.includes(g.s)) && (!s.p.length || s.p.some((x) => hasPr(g, x))));
   const flip = (k, v) => setGames({ [k]: s[k].includes(v) ? s[k].filter((x) => x !== v) : [...s[k], v], lim: {} });
   const buckets = new Map();
-  // What the owner of this site picked for everyone comes first, whatever the list is grouped by.
+  // What the owner of this site picked for everyone comes second, whatever the list is grouped by: after Stable (or Core) and before Unstable.
   const orderS = (x) => (STABILITY.indexOf(x) + 9) % 9, orderP = (x) => PR.indexOf(x);
   for (const g of shown) {
-    const key = g.sh ? '' : s.by === 0 ? `${orderS(g.s)}` : s.by === 1 ? `${orderP(g.p)}` : `${orderS(g.s)}${orderP(g.p)}`;
+    const key = g.sh ? '0~' : s.by === 0 ? `${orderS(g.s)}` : s.by === 1 ? `${orderP(g.p)}` : `${orderS(g.s)}${orderP(g.p)}`;
     if (!buckets.has(key)) buckets.set(key, { key, t: g.sh ? 'Shared with everyone' : s.by === 0 ? g.s : s.by === 1 ? prName(g.p) : `${g.s}, ${g.p || 'none listed'}`, rows: [] });
     buckets.get(key).rows.push(g);
   }

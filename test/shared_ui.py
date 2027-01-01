@@ -11,9 +11,10 @@ with sync_playwright() as p:
         sha = route.request.url.rsplit('/', 1)[1]; asked.append(route.request.url.split('/apworld/')[1][:30]); route.fulfill(body=files[sha].read_bytes(), headers={'access-control-allow-origin': '*'}) if sha in files else route.fulfill(status=404)
     c.route('**/yaml-rooms/apworld/**', file)
     g.goto('http://localhost:8123/'); g.wait_for_selector('.games table')
-    first = g.locator('.games section').first; assert 'Shared with everyone' in first.locator('h2').inner_text(); print(first.locator('.row').all_inner_texts()); g.screenshot(path='/tmp/shots/70-shared.png')
+    heads = lambda: g.locator('.games section h2').all_inner_texts(); at = lambda: next(i for i, h in enumerate(heads()) if 'Shared with everyone' in h)
+    assert heads()[at() - 1].startswith('Stable') and heads()[at() + 1].startswith('Unstable'), heads(); print(g.locator('.games section').nth(at()).locator('.row').all_inner_texts()); g.screenshot(path='/tmp/shots/70-shared.png')
     for by in ('PR status', 'Both', 'Stability'):
-        g.locator('[aria-label="Group by"] button', has_text=by).click(); assert 'Shared with everyone' in g.locator('.games section h2').first.inner_text(), by
+        g.locator('[aria-label="Group by"] button', has_text=by).click(); before, after = heads()[at() - 1], heads()[at() + 1]; assert at() > 0 and before.startswith('Core' if by == 'PR status' else 'Stable') and after.startswith('In Review' if by == 'PR status' else 'Unstable'), (by, heads())
     g.locator('.chip', has_text='Unstable').click(); assert g.locator('h2:has-text("Shared with everyone")').count() == 0; g.locator('.chip', has_text='Unstable').click()  # filters still filter
     custom = g.locator('[aria-label="PR status"] .chip', has_text='Custom'); custom.click(); assert g.locator('.games section').count() == 1 and g.locator('.row').count() == int(custom.inner_text().split()[-1]) > 0, custom.inner_text()
     assert 'Custom' in g.locator('.row').first.inner_text(); g.screenshot(path='/tmp/shots/73-custom.png'); custom.click()
