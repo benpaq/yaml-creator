@@ -15,6 +15,8 @@ with sync_playwright() as p:
     for by in ('PR status', 'Both', 'Stability'):
         g.locator('[aria-label="Group by"] button', has_text=by).click(); assert 'Shared with everyone' in g.locator('.games section h2').first.inner_text(), by
     g.locator('.chip', has_text='Unstable').click(); assert g.locator('h2:has-text("Shared with everyone")').count() == 0; g.locator('.chip', has_text='Unstable').click()  # filters still filter
+    custom = g.locator('[aria-label="PR status"] .chip', has_text='Custom'); custom.click(); assert g.locator('.games section').count() == 1 and g.locator('.row').count() == int(custom.inner_text().split()[-1]) > 0, custom.inner_text()
+    assert 'Custom' in g.locator('.row').first.inner_text(); g.screenshot(path='/tmp/shots/73-custom.png'); custom.click()
     g.locator('input[type=search]').fill('civil'); g.wait_for_timeout(200); names = g.locator('.row .plain').all_inner_texts(); assert 'Civilization VI (shared)' in names and 'Civilization VI' in names, names
     g.locator('.row .plain', has_text='Civilization VI (shared)').click(); g.wait_for_selector('.gamepage'); assert 'The shared file' in g.locator('.gamepage').inner_text(); g.screenshot(path='/tmp/shots/71-page.png'); g.click('.gamepage .main'); g.click('text=Edit options')
     g.wait_for_selector('[data-a^="opt:"]'); print('options', g.locator('[data-a^="opt:"]').count(), '|', g.locator('.titles').first.inner_text().replace('\n', ' ')[:90]); g.screenshot(path='/tmp/shots/72-options.png')
