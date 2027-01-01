@@ -1,0 +1,1 @@
+[{"v":"0.0.0+proof.of.concept","url":"https://github.com/dlueben1/Slay-the-Spire-2-Archipelago/releases/download/pre-release/slaythespire2.apworld","size":2565,"sha256":"c1a98d483e5e27335d211e6605448736cf2005792fb7870226970aaf39678d74","date":"2026-03-09","ap":null,"pre":true,"error":"ValueError: This isn't a valid .apworld: there's no game folder inside it."}]
